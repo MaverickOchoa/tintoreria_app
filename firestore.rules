@@ -1,0 +1,59 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && currentUserProfile().role == "super_admin";
+    }
+
+    // Username -> email alias lookup required before sign-in & bootstrap check
+    match /usernames/{username} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    // Users collection (allows count check when empty for 1-click bootstrap)
+    match /users/{uid} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isSignedIn() && (request.auth.uid == uid || isSuperAdmin() || currentUserProfile().role in ["business_admin", "branch_manager", "agency_admin"]);
+    }
+
+    // Public branding needed by /client-portal?c=<businessId>
+    match /businesses/{businessId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    // Client portal access (clients, orders, discounts, messages)
+    match /clients/{clientId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+    match /orders/{orderId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+    match /client_discounts/{docId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+    match /client_messages/{docId} {
+      allow read, update: if true;
+      allow create, delete: if isSignedIn();
+    }
+
+    // Authenticated operational collections (branches, cash shifts, catalog, reports, counters)
+    match /{collectionName}/{docId} {
+      allow read, write: if isSignedIn();
+    }
+  }
+}
