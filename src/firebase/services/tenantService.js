@@ -369,7 +369,7 @@ export async function createBranch(businessIdOrPayload, maybePayload = null) {
   });
 
   await createDefaultRegisterForBranch(bId, id, "Caja Principal");
-  return branch;
+  return { ...branch, branch };
 }
 
 export async function updateBranch(branchId, payload) {

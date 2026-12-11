@@ -333,8 +333,8 @@ export default function BusinessAdminDashboard() {
                       <StoreIcon fontSize="small" color={isActive ? "primary" : "action"} />
                       <Typography fontWeight={700}>{branch.name}</Typography>
                       {isActive && <Chip label="Sucursal activa" size="small" color="primary" />}
-                      <Chip label={branch.vertical_type === "clinic" ? "Clínica" : "Tintorería"} size="small" color={branch.vertical_type === "clinic" ? "secondary" : "default"} variant="outlined" />
-                      {branch.vertical_type !== "clinic" && (branchConfigs[branch.id] ? (
+                      <Chip label="Tintorería" size="small" color="default" variant="outlined" />
+                      {branchConfigs[branch.id] ? (
                         <Chip
                           icon={<QrCodeScannerIcon />}
                           label={cfg.require_scan ? "Escaneo ON" : "Escaneo OFF"}
@@ -344,7 +344,7 @@ export default function BusinessAdminDashboard() {
                         />
                       ) : (
                         <CircularProgress size={14} />
-                      ))}
+                      )}
                     </Box>
                   </AccordionSummary>
                   <AccordionDetails sx={{ pt: 0 }}>

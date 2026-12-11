@@ -251,28 +251,75 @@ export async function listEmployees({ include_inactive = false, branch_id = null
       return false;
     }
     return true;
-  });
+  }).map((u) => ({
+    ...u,
+    roles:
+      Array.isArray(u.display_roles) && u.display_roles.length
+        ? u.display_roles
+        : [u.role === "branch_manager" ? "Gerente" : "Colaborador"],
+  }));
 
   return list.sort((a, b) => (a.id || 0) - (b.id || 0));
 }
 
 export async function createEmployee(payload) {
   const claims = getSessionClaims();
-  const rawRole = payload.role || (Array.isArray(payload.roles) ? payload.roles[0] : "employee");
-  const normalizedRole =
-    rawRole === "Gerente" || rawRole === "branch_manager" ? "branch_manager" : "employee";
+  const branchId = normId(payload.branch_id ?? claims.branch_id);
 
-  return provisionStaffAccount({
-    username: payload.username,
+  // Resolve username: EmployeeForm sends base_username ("juan") and previews "juan@Sucursal"
+  let finalUsername = String(payload.username || payload.base_username || "").trim();
+  if (payload.base_username && !finalUsername.includes("@") && branchId) {
+    const branch = await getById("branches", branchId);
+    if (branch?.name) {
+      finalUsername = `${finalUsername}@${branch.name.trim()}`;
+    }
+  }
+
+  // Resolve role from role_ids ([1] -> Gerente/branch_manager, [2] -> Colaborador/employee) or role string
+  let isManager = false;
+  if (Array.isArray(payload.role_ids) && payload.role_ids.length) {
+    isManager = payload.role_ids.map(Number).includes(1);
+  } else {
+    const rawRole = payload.role || (Array.isArray(payload.roles) ? payload.roles[0] : "employee");
+    isManager = rawRole === "Gerente" || rawRole === "branch_manager";
+  }
+
+  const normalizedRole = isManager ? "branch_manager" : "employee";
+  const displayLabel = isManager ? "Gerente" : "Colaborador";
+
+  const created = await provisionStaffAccount({
+    username: finalUsername,
     password: payload.password,
     email: payload.email || "",
-    full_name: payload.full_name || payload.name || payload.username,
+    full_name: payload.full_name || payload.name || finalUsername,
     last_name: payload.last_name || "",
     phone: payload.phone || "",
     role: normalizedRole,
     business_id: normId(payload.business_id ?? claims.business_id),
-    branch_id: normId(payload.branch_id ?? claims.branch_id),
+    branch_id: branchId,
   });
+
+  // Also register bare base_username alias if unused so user can log in with either "juan" or "juan@Matriz"
+  if (payload.base_username) {
+    const bareKey = String(payload.base_username).trim().toLowerCase();
+    const bareRef = doc(db, "usernames", bareKey);
+    const bareSnap = await getDoc(bareRef);
+    if (!bareSnap.exists()) {
+      await setDoc(bareRef, {
+        uid: created.uid,
+        email: created.auth_email,
+        user_id: created.id,
+      });
+    }
+  }
+
+  await setDoc(
+    doc(db, "users", created.uid),
+    { display_roles: [displayLabel], roles: [displayLabel] },
+    { merge: true }
+  );
+
+  return { ...created, roles: [displayLabel] };
 }
 
 export async function updateEmployee(employeeId, payload) {
@@ -284,7 +331,8 @@ export async function updateEmployee(employeeId, payload) {
   const rawRole = payload.role ?? current.role;
   const normalizedRole =
     rawRole === "Gerente" || rawRole === "branch_manager" ? "branch_manager" :
-    rawRole === "employee" || rawRole === "Empleado" ? "employee" : current.role;
+    rawRole === "employee" || rawRole === "Empleado" || rawRole === "Colaborador" ? "employee" : current.role;
+  const displayLabel = normalizedRole === "branch_manager" ? "Gerente" : "Colaborador";
 
   const updated = {
     ...current,
@@ -296,19 +344,21 @@ export async function updateEmployee(employeeId, payload) {
     branch_id: payload.branch_id !== undefined ? normId(payload.branch_id) : current.branch_id,
     is_active: payload.is_active !== undefined ? Boolean(payload.is_active) : current.is_active,
     role: normalizedRole,
-    roles: [normalizedRole],
+    display_roles: [displayLabel],
+    roles: [displayLabel],
   };
 
   await setDoc(doc(db, "users", docMatch.id), updated, { merge: true });
   return updated;
 }
 
-export async function changeOwnOrEmployeePassword({ new_password }) {
-  if (!new_password || String(new_password).length < 6) {
-    throw new Error("La nueva contraseña debe tener mínimo 6 caracteres.");
+export async function changeOwnOrEmployeePassword(payload = {}) {
+  const pwd = payload.new_password ?? payload.password;
+  if (!pwd || String(pwd).length < 6) {
+    throw new Error("La contraseña debe tener mínimo 6 caracteres.");
   }
   if (auth?.currentUser) {
-    await updatePassword(auth.currentUser, new_password);
+    await updatePassword(auth.currentUser, pwd);
   }
   return { message: "Contraseña actualizada." };
 }

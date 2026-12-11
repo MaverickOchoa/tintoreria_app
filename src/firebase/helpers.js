@@ -23,8 +23,9 @@ export function assertFirebase() {
 export function toInternalEmail(usernameOrEmail, domain = "zentro-cleaner.app") {
   const clean = String(usernameOrEmail || "").trim().toLowerCase();
   if (!clean) throw new Error("Nombre de usuario requerido");
-  if (clean.includes("@")) return clean;
-  // Sanitize spaces or special chars for valid email local-part
+  // Only keep as-is if it is a valid standard email with a real domain TLD
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)) return clean;
+  // Otherwise convert usernames (including 'juan@Matriz') into a valid Firebase Auth email alias
   const safeLocal = clean.replace(/[^a-z0-9._-]/g, "_");
   return `${safeLocal}@${domain}`;
 }

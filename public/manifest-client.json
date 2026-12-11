@@ -1,0 +1,15 @@
+{
+  "short_name": "Mi Tintorería",
+  "name": "Zentro Cleaner — Portal de Clientes",
+  "icons": [
+    {
+      "src": "/vite.svg",
+      "type": "image/svg+xml",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "/#/client-portal",
+  "display": "standalone",
+  "theme_color": "#0096c7",
+  "background_color": "#f5f5f5"
+}

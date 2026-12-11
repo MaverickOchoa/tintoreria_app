@@ -141,6 +141,37 @@ const API_BASES = [
   "undefined",
 ];
 
+const RELATIVE_API_PREFIXES = [
+  "/api/v1/",
+  "/api/v2/",
+  "/auth/",
+  "/register_business",
+  "/businesses",
+  "/branches",
+  "/agencies",
+  "/roles",
+  "/employees",
+  "/services",
+  "/categories",
+  "/items",
+  "/colors",
+  "/prints",
+  "/defects",
+  "/clients",
+  "/client-types",
+  "/client-auth/",
+  "/client-portal/",
+  "/orders",
+  "/cash-",
+  "/expenses",
+  "/promotions",
+  "/whatsapp-templates",
+  "/email-templates",
+  "/trigger-channel-config",
+  "/date-campaigns",
+  "/reports/",
+];
+
 function shouldInterceptUrl(rawUrl) {
   const str = String(rawUrl || "");
   if (
@@ -154,7 +185,9 @@ function shouldInterceptUrl(rawUrl) {
   for (const base of API_BASES) {
     if (base && str.startsWith(base)) return true;
   }
-  if (str.startsWith("/api/v1/") || str.startsWith("/api/v2/")) return true;
+  for (const pref of RELATIVE_API_PREFIXES) {
+    if (str.startsWith(pref)) return true;
+  }
   return false;
 }
 

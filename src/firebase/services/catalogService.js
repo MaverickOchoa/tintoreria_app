@@ -12,8 +12,8 @@ import {
 } from "../helpers";
 
 const DEFAULT_ROLES = [
-  { id: 1, name: "branch_manager", description: "Gerente de Sucursal" },
-  { id: 2, name: "employee", description: "Colaborador / Mostrador" },
+  { id: 1, name: "Gerente", code: "branch_manager", description: "Gerente de Sucursal" },
+  { id: 2, name: "Colaborador", code: "employee", description: "Colaborador / Mostrador" },
 ];
 
 const DEFAULT_COLORS = [
