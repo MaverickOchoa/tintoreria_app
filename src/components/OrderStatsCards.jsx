@@ -15,17 +15,20 @@ import AssessmentIcon from "@mui/icons-material/Assessment";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import WatchLaterIcon from "@mui/icons-material/WatchLater";
 import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
+import CheckroomIcon from "@mui/icons-material/Checkroom";
 import { useNavigate } from "react-router-dom";
 import { useRealTime } from "../context/RealTimeContext";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:5000";
 
 const STATUS_COLORS = {
-  "Creada": "default",
+  "Creada": "secondary",
   "Recibido": "default",
-  "En Producción": "info",
+  "En proceso": "warning",
+  "En Producción": "warning",
   "En Lavado": "info",
   "En Planchado": "secondary",
+  "En Ensamblaje": "primary",
   "Listo": "success",
   "Entregado": "success",
   "Cancelado": "error",
@@ -36,6 +39,7 @@ const STAT_CARDS = [
   { key: "today_urgent", label: "Para Hoy (Urgente)", icon: AssignmentTurnedInIcon, filter: { type: "today", urgency: "urgent" } },
   { key: "today_express", label: "Para Hoy (Extra)", icon: LocalLaundryServiceIcon, filter: { type: "today", urgency: "extra_urgent" } },
   { key: "overdue", label: "Atrasadas", icon: WarningAmberIcon, filter: { type: "overdue" } },
+  { key: "in_assembly", label: "En Ensamblaje", icon: CheckroomIcon, filter: { type: "status", value: "En Ensamblaje" } },
   { key: "ready", label: "Listas para Entregar", icon: DoneAllIcon, filter: { type: "status", value: "Listo" } },
   { key: "unpaid", label: "Pendientes de Pago", icon: MoneyOffIcon, filter: { type: "unpaid" } },
   { key: "past_3days", label: "Hace 3+ días", icon: WatchLaterIcon, filter: { type: "past", days: 3 } },
@@ -97,6 +101,10 @@ export default function OrderStatsCards() {
       } else if (card.filter.type === "past") {
         const cutoff = new Date(now - card.filter.days * 86400000).toISOString().slice(0, 10);
         filtered = active.filter(o => { const ds = getDateStr(o.delivery_date); return ds && ds <= cutoff; });
+      } else if (card.filter.type === "status") {
+        filtered = active.filter(o => o.status === card.filter.value);
+      } else if (card.filter.type === "unpaid") {
+        filtered = active.filter(o => o.payment_status !== "paid");
       }
       setModalOrders(filtered);
     } catch { setModalOrders([]); }

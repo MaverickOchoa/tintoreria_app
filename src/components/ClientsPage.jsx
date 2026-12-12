@@ -1,10 +1,10 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Container, Box, Typography, Paper, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, IconButton, CircularProgress,
   Alert, TextField, InputAdornment, Button, Tooltip, Dialog,
-  DialogTitle, DialogContent, DialogActions, Grid,
+  DialogTitle, DialogContent, DialogActions, Grid, Chip, MenuItem,
 } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import AddIcon from "@mui/icons-material/Add";
@@ -20,10 +20,20 @@ const getClaims = () => { try { return JSON.parse(localStorage.getItem("user_cla
 export default function ClientsPage() {
   const navigate = useNavigate();
   const token = localStorage.getItem("access_token");
+  const claims = getClaims();
+  const canEditClientType = ["business_admin", "branch_manager", "super_admin"].includes(claims.role || localStorage.getItem("role"));
 
   const [searchTerm, setSearchTerm] = useState("");
   const [clients, setClients] = useState([]);
+  const [clientTypes, setClientTypes] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch(`${API}/client-types`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((d) => setClientTypes(Array.isArray(d) ? d : d.client_types || []))
+      .catch(() => {});
+  }, [token]);
   const [error, setError] = useState(null);
   const [searched, setSearched] = useState(false);
 
@@ -62,6 +72,7 @@ export default function ClientsPage() {
       phone: client.phone || "",
       email: client.email || "",
       notes: client.notes || "",
+      client_type_id: client.client_type_id || "",
     });
     setEditMsg(null);
     setEditOpen(true);
@@ -153,7 +164,20 @@ export default function ClientsPage() {
                       <TableCell>{client.full_name}{client.last_name ? ` ${client.last_name}` : ""}</TableCell>
                       <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>{client.phone || "—"}</TableCell>
                       <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>{client.email || "—"}</TableCell>
-                      <TableCell>{client.client_type || "Regular"}</TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={client.client_type_name || client.client_type || "Nuevo"}
+                          color={
+                            (client.client_type_name || client.client_type) === "Frecuente"
+                              ? "success"
+                              : (client.client_type_name || client.client_type || "Nuevo") === "Nuevo"
+                              ? "info"
+                              : "secondary"
+                          }
+                          variant="outlined"
+                        />
+                      </TableCell>
                       <TableCell align="center">
                         <Tooltip title="Ver perfil">
                           <IconButton size="small" color="primary" onClick={() => navigate(`/clients/${client.id}`)}>
@@ -208,6 +232,21 @@ export default function ClientsPage() {
               <TextField fullWidth label="Email" value={editForm.email || ""}
                 onChange={e => setEditForm(p => ({ ...p, email: e.target.value }))} />
             </Grid>
+            {canEditClientType && (
+              <Grid item xs={12}>
+                <TextField
+                  select
+                  fullWidth
+                  label="Tipo de Cliente (Backoffice)"
+                  value={editForm.client_type_id || ""}
+                  onChange={e => setEditForm(p => ({ ...p, client_type_id: Number(e.target.value) }))}
+                >
+                  {clientTypes.map(t => (
+                    <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+            )}
             <Grid item xs={12}>
               <TextField fullWidth multiline rows={2} label="Notas" value={editForm.notes || ""}
                 onChange={e => setEditForm(p => ({ ...p, notes: e.target.value }))} />

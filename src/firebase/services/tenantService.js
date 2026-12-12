@@ -1,5 +1,6 @@
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { storage } from "../config";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { db, storage } from "../config";
 import {
   getAllDocs,
   getById,
@@ -11,6 +12,7 @@ import {
   removeDoc,
 } from "../helpers";
 import { provisionStaffAccount } from "./authService";
+import { ensureBaseClientTypes } from "./clientService";
 
 function resolveBranchConfig(branch, biz) {
   const cv = (bVal, bizVal, def) =>
@@ -52,6 +54,80 @@ export async function createDefaultRegisterForBranch(businessId, branchId, name 
     created_at: nowIso(),
   });
 }
+
+export const DEFAULT_MEXICO_HOLIDAYS = [
+  {
+    name: "Año Nuevo",
+    is_recurring: true,
+    month: 1,
+    day: 1,
+    label_date: "1 ene",
+    is_active: true,
+  },
+  {
+    name: "Día de la Constitución",
+    is_recurring: true,
+    rule: "nth_monday",
+    nth: 1,
+    month: 2,
+    day: 5,
+    label_date: "1er lunes feb",
+    is_active: true,
+  },
+  {
+    name: "Natalicio de Benito Juárez",
+    is_recurring: true,
+    rule: "nth_monday",
+    nth: 3,
+    month: 3,
+    day: 21,
+    label_date: "3er lunes mar",
+    is_active: true,
+  },
+  {
+    name: "Día del Trabajo",
+    is_recurring: true,
+    month: 5,
+    day: 1,
+    label_date: "1 may",
+    is_active: true,
+  },
+  {
+    name: "Día de la Independencia",
+    is_recurring: true,
+    month: 9,
+    day: 16,
+    label_date: "16 sep",
+    is_active: true,
+  },
+  {
+    name: "Transmisión del Poder Ejecutivo",
+    is_recurring: true,
+    rule: "sexenio_oct1",
+    month: 10,
+    day: 1,
+    label_date: "1 oct (cada 6 años)",
+    is_active: true,
+  },
+  {
+    name: "Día de la Revolución Mexicana",
+    is_recurring: true,
+    rule: "nth_monday",
+    nth: 3,
+    month: 11,
+    day: 20,
+    label_date: "3er lunes nov",
+    is_active: true,
+  },
+  {
+    name: "Navidad",
+    is_recurring: true,
+    month: 12,
+    day: 25,
+    label_date: "25 dic",
+    is_active: true,
+  },
+];
 
 export async function createDefaultHoursForBusiness(businessId) {
   for (let day = 0; day <= 6; day++) {
@@ -117,6 +193,10 @@ export async function registerBusiness(payload) {
     extra_urgent_days: 0,
     urgent_pct: 20.0,
     extra_urgent_pct: 50.0,
+    ai_enabled: false,
+    ai_monthly_limit: 500,
+    ai_usage_month: "",
+    ai_usage_count: 0,
     created_at: nowIso(),
   });
 
@@ -156,6 +236,8 @@ export async function registerBusiness(payload) {
 
   await createDefaultRegisterForBranch(bizId, branchId, "Caja Principal");
   await createDefaultHoursForBusiness(bizId);
+  await ensureDefaultHolidaysForBusiness(bizId);
+  await ensureBaseClientTypes(bizId);
 
   let adminUser = null;
   if (adminUsername && adminPassword) {
@@ -172,19 +254,42 @@ export async function registerBusiness(payload) {
   return { business: { ...business, branches: [branch] }, branch, admin: adminUser };
 }
 
+function currentMonthKey() {
+  return new Date().toISOString().slice(0, 7);
+}
+
+function normalizeBusinessAIFields(b) {
+  const ym = currentMonthKey();
+  return {
+    ai_enabled: Boolean(b?.ai_enabled),
+    ai_monthly_limit: Number(b?.ai_monthly_limit ?? 500),
+    ai_usage_month: ym,
+    ai_usage_count: b?.ai_usage_month === ym ? Number(b?.ai_usage_count || 0) : 0,
+  };
+}
+
 export async function listBusinesses() {
-  const [businesses, branches] = await Promise.all([
+  const [businesses, branches, users] = await Promise.all([
     getAllDocs("businesses"),
     getAllDocs("branches"),
+    getAllDocs("users"),
   ]);
   return businesses
     .sort((a, b) => a.id - b.id)
-    .map((b) => ({
-      ...b,
-      branches: branches
-        .filter((br) => Number(br.business_id) === Number(b.id))
-        .sort((x, y) => x.id - y.id),
-    }));
+    .map((b) => {
+      const owner = users.find(
+        (u) => Number(u.business_id) === Number(b.id) && u.role === "business_admin"
+      );
+      return {
+        ...b,
+        ...normalizeBusinessAIFields(b),
+        owner_admin_id: owner ? owner.id : null,
+        owner_username: owner ? owner.username : null,
+        branches: branches
+          .filter((br) => Number(br.business_id) === Number(b.id))
+          .sort((x, y) => x.id - y.id),
+      };
+    });
 }
 
 export async function getBusiness(businessId) {
@@ -193,7 +298,7 @@ export async function getBusiness(businessId) {
   const branches = (await getAllDocs("branches")).filter(
     (br) => Number(br.business_id) === Number(biz.id)
   );
-  return { ...biz, branches };
+  return { ...biz, ...normalizeBusinessAIFields(biz), branches };
 }
 
 export async function getBusinessPublic(businessId) {
@@ -206,10 +311,37 @@ export async function getBusinessPublic(businessId) {
     portal_bg_color: biz.portal_bg_color || "#f5f5f5",
     portal_slogan: biz.portal_slogan || "",
     portal_logo_url: biz.portal_logo_url || "",
+    ai_enabled: Boolean(biz.ai_enabled),
   };
 }
 
+export async function updateBusinessAIConfig(businessId, payload = {}) {
+  const existing = await getById("businesses", normId(businessId));
+  if (!existing) throw new Error("Negocio no encontrado");
+  const ym = currentMonthKey();
+  const nextEnabled =
+    payload.ai_enabled !== undefined ? Boolean(payload.ai_enabled) : Boolean(existing.ai_enabled);
+  const nextLimit =
+    payload.ai_monthly_limit !== undefined
+      ? Math.max(0, Number(payload.ai_monthly_limit) || 0)
+      : Number(existing.ai_monthly_limit ?? 500);
+  const currentCount =
+    existing.ai_usage_month === ym ? Number(existing.ai_usage_count || 0) : 0;
+
+  const updated = await putDoc("businesses", existing.id, {
+    ...existing,
+    ai_enabled: nextEnabled,
+    ai_monthly_limit: nextLimit,
+    ai_usage_month: ym,
+    ai_usage_count: payload.reset_usage ? 0 : currentCount,
+  });
+  return { ...updated, ...normalizeBusinessAIFields(updated) };
+}
+
 export async function updateBusiness(businessId, payload) {
+  if (!payload || Object.keys(payload).length === 0) {
+    return toggleBusiness(businessId);
+  }
   const existing = await getById("businesses", normId(businessId));
   if (!existing) throw new Error("Negocio no encontrado");
   return putDoc("businesses", existing.id, { ...existing, ...payload, id: existing.id });
@@ -264,18 +396,31 @@ export async function uploadBusinessLogo(businessId, fileOrFormData) {
 }
 
 // --- Business Hours & Holidays ---
+const hoursInitLocks = new Map();
+
 export async function getBusinessHours(businessId) {
   const bId = normId(businessId);
-  let hours = (await getAllDocs("business_hours")).filter(
-    (h) => Number(h.business_id) === Number(bId)
-  );
-  if (!hours.length) {
-    await createDefaultHoursForBusiness(bId);
-    hours = (await getAllDocs("business_hours")).filter(
+  if (hoursInitLocks.has(bId)) {
+    return hoursInitLocks.get(bId);
+  }
+
+  const work = (async () => {
+    let hours = (await getAllDocs("business_hours")).filter(
       (h) => Number(h.business_id) === Number(bId)
     );
-  }
-  return hours.sort((a, b) => a.day_of_week - b.day_of_week);
+    if (!hours.length) {
+      await createDefaultHoursForBusiness(bId);
+      hours = (await getAllDocs("business_hours")).filter(
+        (h) => Number(h.business_id) === Number(bId)
+      );
+    }
+    return hours.sort((a, b) => a.day_of_week - b.day_of_week);
+  })().finally(() => {
+    hoursInitLocks.delete(bId);
+  });
+
+  hoursInitLocks.set(bId, work);
+  return work;
 }
 
 export async function saveBusinessHours(businessId, payload) {
@@ -297,21 +442,83 @@ export async function saveBusinessHours(businessId, payload) {
   return getBusinessHours(bId);
 }
 
-export async function listHolidays(businessId) {
+const holidaysInitLocks = new Map();
+
+export async function ensureDefaultHolidaysForBusiness(businessId) {
   const bId = normId(businessId);
-  return (await getAllDocs("business_holidays"))
-    .filter((h) => Number(h.business_id) === Number(bId))
-    .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  if (!bId) return [];
+
+  if (holidaysInitLocks.has(bId)) {
+    return holidaysInitLocks.get(bId);
+  }
+
+  const work = (async () => {
+    const flagRef = doc(db, "meta", `holidays_mx_seeded_${bId}`);
+    const [flagSnap, all] = await Promise.all([
+      getDoc(flagRef),
+      getAllDocs("business_holidays"),
+    ]);
+
+    let bizHolidays = all.filter((h) => Number(h.business_id) === Number(bId));
+
+    if (!flagSnap.exists()) {
+      const existingNames = new Set(
+        bizHolidays.map((h) => String(h.name || "").trim().toLowerCase())
+      );
+      for (const def of DEFAULT_MEXICO_HOLIDAYS) {
+        if (!existingNames.has(def.name.toLowerCase())) {
+          const id = await nextId("business_holidays");
+          const created = await putDoc("business_holidays", id, {
+            id,
+            business_id: bId,
+            ...def,
+          });
+          bizHolidays.push(created);
+        }
+      }
+      await setDoc(flagRef, { seeded_at: nowIso() });
+    }
+
+    return bizHolidays.sort(
+      (a, b) =>
+        (Number(a.month || 13) - Number(b.month || 13)) ||
+        (Number(a.day || 32) - Number(b.day || 32)) ||
+        a.id - b.id
+    );
+  })().finally(() => {
+    holidaysInitLocks.delete(bId);
+  });
+
+  holidaysInitLocks.set(bId, work);
+  return work;
+}
+
+export async function listHolidays(businessId) {
+  return ensureDefaultHolidaysForBusiness(businessId);
 }
 
 export async function addHoliday(businessId, payload) {
   const id = await nextId("business_holidays");
+  const isRecurring = payload.is_recurring !== undefined ? Boolean(payload.is_recurring) : !payload.specific_date;
   return putDoc("business_holidays", id, {
     id,
     business_id: normId(businessId),
-    date: payload.date,
-    name: payload.name || payload.description || "Día festivo",
-    description: payload.description || payload.name || "",
+    name: String(payload.name || payload.description || "Día festivo").trim(),
+    is_recurring: isRecurring,
+    month: payload.month ? Number(payload.month) : null,
+    day: payload.day ? Number(payload.day) : null,
+    specific_date: payload.specific_date || payload.date || null,
+    is_active: payload.is_active !== undefined ? Boolean(payload.is_active) : true,
+  });
+}
+
+export async function updateHoliday(businessId, holidayId, payload) {
+  const existing = await getById("business_holidays", normId(holidayId));
+  if (!existing) throw new Error("Día festivo no encontrado");
+  return putDoc("business_holidays", existing.id, {
+    ...existing,
+    ...payload,
+    id: existing.id,
   });
 }
 
@@ -373,6 +580,9 @@ export async function createBranch(businessIdOrPayload, maybePayload = null) {
 }
 
 export async function updateBranch(branchId, payload) {
+  if (!payload || Object.keys(payload).length === 0) {
+    return toggleBranch(branchId);
+  }
   const existing = await getById("branches", normId(branchId));
   if (!existing) throw new Error("Sucursal no encontrada");
   return putDoc("branches", existing.id, { ...existing, ...payload, id: existing.id });
@@ -415,7 +625,14 @@ export async function updateBranchScanConfig(branchId, payload) {
 export async function getBranchFolio(branchId) {
   const br = await getById("branches", normId(branchId));
   if (!br) throw new Error("Sucursal no encontrada");
-  return { folio_prefix: br.folio_prefix || "", folio_counter: Number(br.folio_counter || 0) };
+  const prefix = br.folio_prefix || "";
+  const counter = Number(br.folio_counter || 0);
+  const nextPadded = String(counter + 1).padStart(4, "0");
+  return {
+    folio_prefix: prefix,
+    folio_counter: counter,
+    folio: prefix ? `${prefix}${nextPadded}` : nextPadded,
+  };
 }
 
 export async function updateBranchFolio(branchId, payload) {

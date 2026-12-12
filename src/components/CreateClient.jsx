@@ -43,7 +43,14 @@ const CreateClient = () => {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(r => r.json())
-      .then(d => setClientTypes((Array.isArray(d) ? d : (d.client_types || []))))
+      .then(d => {
+        const list = Array.isArray(d) ? d : (d.client_types || []);
+        setClientTypes(list);
+        const nuevo = list.find(t => String(t.name || "").toLowerCase() === "nuevo");
+        if (nuevo) {
+          setClientData(prev => ({ ...prev, client_type_id: nuevo.id }));
+        }
+      })
       .catch(() => {});
   }, []);
 
@@ -152,13 +159,13 @@ const CreateClient = () => {
           )}
 
           <Box sx={rowStyle}>
-            <TextField select label="Tipo de Cliente" name="client_type_id"
-              value={clientData.client_type_id} onChange={handleChange} sx={{ flex: 1 }}>
-              <MenuItem value="">— Sin tipo —</MenuItem>
-              {clientTypes.map(t => (
-                <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
-              ))}
-            </TextField>
+            <TextField
+              label="Tipo de Cliente (Automático)"
+              value="Nuevo"
+              disabled
+              helperText="Todo cliente nuevo inicia como 'Nuevo' y sube automáticamente a 'Frecuente' en su 3ª visita."
+              sx={{ flex: 1 }}
+            />
             <Box sx={{ flex: 1 }} />
           </Box>
 

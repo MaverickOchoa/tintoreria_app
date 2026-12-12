@@ -25,6 +25,7 @@ import ScheduleIcon from "@mui/icons-material/Schedule";
 import PeopleIcon from "@mui/icons-material/People";
 import LockIcon from "@mui/icons-material/Lock";
 import QrCodeScannerIcon from "@mui/icons-material/QrCodeScanner";
+import BusinessAICopilot from "./BusinessAICopilot";
 
 const API = import.meta.env.VITE_API_URL || "";
 
@@ -250,6 +251,9 @@ export default function BusinessAdminDashboard() {
         <Typography variant="body2" color="text.secondary" mb={3}>
           Panel de Administración · Gestiona las operaciones y configuración de tu negocio.
         </Typography>
+
+        {/* === ZENTRO COPILOT IA === */}
+        <BusinessAICopilot branchId={activeBranchId} />
 
         {/* === BOTONES DE NAVEGACIÓN === */}
         <Box

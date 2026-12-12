@@ -49,7 +49,7 @@ const ClientFormModal = ({ client, onSave, onClose }) => {
     setError(null);
 
     // 🔑 LÓGICA DE NEGOCIO ORIGINAL MANTENIDA: Usamos "jwt_token"
-    const token = localStorage.getItem("jwt_token");
+    const token = localStorage.getItem("access_token") || localStorage.getItem("jwt_token");
     if (!token) {
       setError("Error de autenticación. Inicia sesión.");
       setIsLoading(false);

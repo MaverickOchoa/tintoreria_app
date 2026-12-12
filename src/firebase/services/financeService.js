@@ -171,6 +171,47 @@ export async function deletePromotion(promoId) {
   return { ok: true };
 }
 
+export async function getTriggerChannelConfig() {
+  const claims = getSessionClaims();
+  const bizId = normId(claims.business_id);
+  const all = await getAllDocs("trigger_channel_config");
+  const scoped = all
+    .filter((x) => !bizId || Number(x.business_id) === Number(bizId))
+    .sort((a, b) => (a.id || 0) - (b.id || 0));
+
+  const map = {};
+  for (const row of scoped) {
+    if (row.trigger_type && row.channel) {
+      map[row.trigger_type] = row.channel;
+    }
+  }
+  return map;
+}
+
+export async function saveTriggerChannelConfig(payload = {}) {
+  const claims = getSessionClaims();
+  const bizId = normId(payload.business_id ?? claims.business_id);
+  const triggerType = String(payload.trigger_type || "").trim();
+  const channel = String(payload.channel || "none").trim();
+  if (!triggerType) throw new Error("trigger_type requerido");
+
+  const all = await getAllDocs("trigger_channel_config");
+  const existing = all.find(
+    (x) => Number(x.business_id) === Number(bizId) && x.trigger_type === triggerType
+  );
+
+  const id = existing ? existing.id : await nextId("trigger_channel_config");
+  await putDoc("trigger_channel_config", id, {
+    id,
+    business_id: bizId,
+    trigger_type: triggerType,
+    channel,
+    updated_at: nowIso(),
+  });
+
+  return getTriggerChannelConfig();
+}
+
 export async function listScopedCollection(colName) {
   const claims = getSessionClaims();
   const all = await getAllDocs(colName);
@@ -179,11 +220,26 @@ export async function listScopedCollection(colName) {
 
 export async function upsertScopedDoc(colName, idOrNull, payload) {
   const claims = getSessionClaims();
-  const id = idOrNull ? normId(idOrNull) : await nextId(colName);
+  const bizId = normId(payload.business_id ?? claims.business_id);
+  let id = idOrNull ? normId(idOrNull) : null;
+
+  // For whatsapp_templates and email_templates, upsert by (business_id, trigger_type) if no id passed
+  if (!id && payload.trigger_type && (colName === "whatsapp_templates" || colName === "email_templates")) {
+    const existingList = await listScopedCollection(colName);
+    const match = existingList.find((x) => x.trigger_type === payload.trigger_type);
+    if (match) id = match.id;
+  }
+
+  if (!id) {
+    id = await nextId(colName);
+  }
+
+  const prev = await getById(colName, id);
   return putDoc(colName, id, {
+    ...(prev || {}),
     ...payload,
     id,
-    business_id: normId(payload.business_id ?? claims.business_id),
+    business_id: bizId,
   });
 }
 

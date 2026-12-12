@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "../config";
 import {
   assertFirebase,
@@ -11,148 +11,349 @@ import {
   getSessionClaims,
 } from "../helpers";
 
+const sortAlphaEs = (a, b) =>
+  String(a.name || "").localeCompare(String(b.name || ""), "es", { sensitivity: "base" });
+
 const DEFAULT_ROLES = [
   { id: 1, name: "Gerente", code: "branch_manager", description: "Gerente de Sucursal" },
   { id: 2, name: "Colaborador", code: "employee", description: "Colaborador / Mostrador" },
 ];
 
+// 45 colores completos de la base anterior con sus códigos HEX exactos
 const DEFAULT_COLORS = [
+  { name: "Amarillo", hex_code: "#FFFF00" },
+  { name: "Amarillo Oscuro", hex_code: "#B8860B" },
+  { name: "Amarillo Pálido", hex_code: "#FFFACD" },
+  { name: "Azul", hex_code: "#0000FF" },
+  { name: "Azul Cielo", hex_code: "#87CEEB" },
+  { name: "Azul Claro", hex_code: "#ADD8E6" },
+  { name: "Azul Marino", hex_code: "#000080" },
+  { name: "Azul Rey", hex_code: "#4169E1" },
+  { name: "Beige", hex_code: "#F5F5DC" },
   { name: "Blanco", hex_code: "#FFFFFF" },
-  { name: "Negro", hex_code: "#111827" },
-  { name: "Azul Marino", hex_code: "#1E3A8A" },
-  { name: "Azul Cielo", hex_code: "#60A5FA" },
-  { name: "Gris", hex_code: "#6B7280" },
-  { name: "Rojo", hex_code: "#DC2626" },
-  { name: "Beige / Crema", hex_code: "#F5F5DC" },
-  { name: "Verde", hex_code: "#16A34A" },
-  { name: "Rosa", hex_code: "#EC4899" },
-  { name: "Café", hex_code: "#78350F" },
+  { name: "Café", hex_code: "#4B3621" },
+  { name: "Café Claro", hex_code: "#C4A484" },
+  { name: "Café Obscuro", hex_code: "#3E2723" },
+  { name: "Coral", hex_code: "#FF7F50" },
+  { name: "Crema", hex_code: "#FFFDD0" },
+  { name: "Dorado", hex_code: "#FFD700" },
+  { name: "Durazno", hex_code: "#FFE5B4" },
+  { name: "Fiusha", hex_code: "#FF00FF" },
+  { name: "Gris", hex_code: "#808080" },
+  { name: "Gris Claro", hex_code: "#D3D3D3" },
+  { name: "Gris Oxford", hex_code: "#4A4A4A" },
+  { name: "Guinda", hex_code: "#800000" },
+  { name: "Hueso", hex_code: "#F5F5DC" },
+  { name: "Lila", hex_code: "#C8A2C8" },
+  { name: "Melón", hex_code: "#FDBCB4" },
+  { name: "Mora", hex_code: "#4B0082" },
+  { name: "Morado", hex_code: "#800080" },
+  { name: "Mostaza", hex_code: "#FFDB58" },
+  { name: "Naranja", hex_code: "#FFA500" },
+  { name: "Negro", hex_code: "#000000" },
+  { name: "Palo de Rosa", hex_code: "#D1929E" },
+  { name: "Plateado", hex_code: "#C0C0C0" },
+  { name: "Rojo", hex_code: "#FF0000" },
+  { name: "Rojo Ladrillo", hex_code: "#B22222" },
+  { name: "Rosa", hex_code: "#FFC0CB" },
+  { name: "Shedron", hex_code: "#D2691E" },
+  { name: "Varios Colores", hex_code: "#CCCCCC" },
+  { name: "Verde", hex_code: "#008000" },
+  { name: "Verde Agua", hex_code: "#20B2AA" },
+  { name: "Verde Claro", hex_code: "#90EE90" },
+  { name: "Verde Limón", hex_code: "#32CD32" },
+  { name: "Verde Militar", hex_code: "#4B5320" },
+  { name: "Verde Pistache", hex_code: "#93C572" },
+  { name: "Verde Seco", hex_code: "#8A9A5B" },
+  { name: "Vino", hex_code: "#722F37" },
 ];
 
+// 16 estampados completos de la base anterior
 const DEFAULT_PRINTS = [
-  { name: "Liso" },
-  { name: "Rayas" },
+  { name: "Bolitas" },
+  { name: "Cuadro Chico" },
+  { name: "Cuadro Grande" },
   { name: "Cuadros" },
-  { name: "Estampado / Floral" },
-  { name: "Puntos" },
+  { name: "Dos Tonos" },
+  { name: "Encaje" },
+  { name: "Flores" },
+  { name: "Gales" },
+  { name: "Jaspeado" },
+  { name: "Liso" },
+  { name: "Moscata" },
+  { name: "Palmas" },
+  { name: "Panel" },
+  { name: "Rayas" },
+  { name: "Rombos" },
+  { name: "Tejido" },
 ];
 
+// 20 defectos completos de la base anterior
 const DEFAULT_DEFECTS = [
-  { name: "Mancha de grasa / comida" },
-  { name: "Botón faltante o roto" },
-  { name: "Descosido / Rasgado" },
-  { name: "Desgaste en cuello o puños" },
-  { name: "Decoloración previa" },
-  { name: "Cierre dañado" },
+  { name: "Adornos Maltratados" },
+  { name: "Agujerado" },
+  { name: "Bajo Riesgo del Cliente" },
+  { name: "Botón Roto" },
+  { name: "Brillado" },
+  { name: "Color Corrido" },
+  { name: "Encogido" },
+  { name: "Falta Botón" },
+  { name: "Hilo Jalado" },
+  { name: "Llorado" },
+  { name: "Luido" },
+  { name: "Manchado" },
+  { name: "Percudido" },
+  { name: "Quebrado" },
+  { name: "Quemado" },
+  { name: "Rasgado" },
+  { name: "Sin Garantía" },
+  { name: "Sin Raya" },
+  { name: "Tela Abierta" },
+  { name: "Tela Pelada" },
 ];
 
-const DEFAULT_CATALOG = [
+// Los 4 servicios oficiales y todas sus categorías ordenadas de la A a la Z
+const MASTER_SERVICES_CATEGORIES = [
   {
-    service: "Tintorería (Lavado en Seco)",
+    service: "Tintorería",
     categories: [
-      {
-        name: "Trajes y Sacos",
-        items: [
-          { name: "Traje 2 Piezas", price: 195, units: 2, description: "Saco y pantalón" },
-          { name: "Traje 3 Piezas", price: 240, units: 3, description: "Saco, chaleco y pantalón" },
-          { name: "Saco / Blazer", price: 115, units: 1, description: "Lavado en seco y planchado" },
-          { name: "Pantalón de Vestir", price: 85, units: 1, description: "Lavado en seco" },
-        ],
-      },
-      {
-        name: "Camisas y Blusas",
-        items: [
-          { name: "Camisa de Vestir", price: 65, units: 1, description: "Lavado y planchado profesional" },
-          { name: "Blusa Dama", price: 75, units: 1, description: "Prenda delicada" },
-          { name: "Corbata", price: 50, units: 1, description: "Seda o poliéster" },
-        ],
-      },
-      {
-        name: "Vestidos y Abrigos",
-        items: [
-          { name: "Vestido Casual", price: 150, units: 1, description: "Vestido corto o midi" },
-          { name: "Vestido de Noche / Fiesta", price: 280, units: 1, description: "Prenda de gala" },
-          { name: "Abrigo / Gabardina", price: 220, units: 1, description: "Lana o gabardina" },
-          { name: "Chamarra Pluma / Invierno", price: 210, units: 1, description: "Cuidado térmico" },
-        ],
-      },
+      "Abrigos",
+      "Accesorios",
+      "Bata",
+      "Bermudas",
+      "Blancos",
+      "Blusas",
+      "Camisas",
+      "Carpetas",
+      "Chalecos",
+      "Chamarras",
+      "Cobertores",
+      "Cojines",
+      "Colchas",
+      "Conjuntos",
+      "Corbatas",
+      "Cortinas",
+      "Deportes",
+      "Edredones",
+      "Faldas",
+      "Filipinas",
+      "Gabardinas",
+      "Guayaberas",
+      "Manteles",
+      "Otros",
+      "Overoles",
+      "Palazzos",
+      "Pantalones",
+      "Peluches",
+      "Playeras",
+      "Sudaderas",
+      "Sweaters",
+      "Trajes",
+      "Vestidos",
     ],
   },
   {
-    service: "Lavandería y Blancos",
+    service: "Lavandería",
     categories: [
-      {
-        name: "Edredones y Ropa de Cama",
-        items: [
-          { name: "Edredón Individual / Matrimonial", price: 190, units: 1, description: "Lavado profundo" },
-          { name: "Edredón Queen / King Size", price: 240, units: 1, description: "Lavado profundo" },
-          { name: "Juego de Sábanas", price: 120, units: 1, description: "Lavado y doblado" },
-        ],
-      },
-      {
-        name: "Lavado por Encargo",
-        items: [
-          { name: "Carga Lavandería (hasta 3 kg)", price: 110, units: 1, description: "Lavado, secado y doblado" },
-          { name: "Jeans / Pantalón Mezclilla", price: 65, units: 1, description: "Lavado y planchado" },
-        ],
-      },
+      "Almohadas",
+      "Blancos",
+      "Blusas",
+      "Camisas",
+      "Chamarras",
+      "Cobertores",
+      "Colchas",
+      "Cortinas",
+      "Edredones",
+      "Lavado por Encargo (Kilo)",
+      "Manteles",
+      "Otros",
+      "Pantalones y Mezclilla",
+      "Peluches",
+      "Playeras",
+      "Sábanas",
+      "Sudaderas",
+      "Toallas",
     ],
   },
   {
     service: "Planchado",
     categories: [
-      {
-        name: "Planchado Individual y Docena",
-        items: [
-          { name: "Planchado por Pieza", price: 35, units: 1, description: "Vapor profesional" },
-          { name: "Docena de Planchado (12 pzas)", price: 320, units: 12, description: "Paquete 12 prendas" },
-        ],
-      },
+      "Abrigos",
+      "Blusas",
+      "Camisas",
+      "Chalecos",
+      "Cortinas",
+      "Docena de Planchado",
+      "Faldas",
+      "Filipinas",
+      "Guayaberas",
+      "Manteles",
+      "Otros",
+      "Pantalones",
+      "Playeras",
+      "Sacos",
+      "Trajes",
+      "Vestidos",
+    ],
+  },
+  {
+    service: "Sastrería",
+    categories: [
+      "Abrigos",
+      "Ajustes de Talla",
+      "Bastillas y Dobladillos",
+      "Blusas",
+      "Botones y Broches",
+      "Camisas",
+      "Chamarras",
+      "Cierres",
+      "Faldas",
+      "Forros",
+      "Otros",
+      "Pantalones",
+      "Parches y Zurcido",
+      "Sacos",
+      "Trajes",
+      "Vestidos",
     ],
   },
 ];
 
-export async function seedDefaultLaundryCatalog() {
+let catalogSyncPromise = null;
+
+async function runFullCatalogSyncV3() {
   assertFirebase();
-  const seedFlagRef = doc(db, "meta", "catalog_seeded");
-  const flagSnap = await getDoc(seedFlagRef);
+  const flagRef = doc(db, "meta", "catalog_v3_full_alpha");
+  const flagSnap = await getDoc(flagRef);
   if (flagSnap.exists()) return;
 
+  const [existingServices, existingCategories, existingItems, existingColors, existingPrints, existingDefects, existingOrders] =
+    await Promise.all([
+      getAllDocs("services"),
+      getAllDocs("categories"),
+      getAllDocs("items"),
+      getAllDocs("colors"),
+      getAllDocs("prints"),
+      getAllDocs("defects"),
+      getAllDocs("orders"),
+    ]);
+
+  const batch = writeBatch(db);
+
+  // 1. Roles
   for (const r of DEFAULT_ROLES) {
-    await putDoc("roles", r.id, r);
+    batch.set(doc(db, "roles", String(r.id)), r, { merge: true });
   }
-  for (const c of DEFAULT_COLORS) {
-    const id = await nextId("colors");
-    await putDoc("colors", id, c);
-  }
-  for (const p of DEFAULT_PRINTS) {
-    const id = await nextId("prints");
-    await putDoc("prints", id, p);
-  }
-  for (const d of DEFAULT_DEFECTS) {
-    const id = await nextId("defects");
-    await putDoc("defects", id, d);
-  }
-  for (const sBlock of DEFAULT_CATALOG) {
-    const sId = await nextId("services");
-    await putDoc("services", sId, { name: sBlock.service });
-    for (const cBlock of sBlock.categories) {
-      const cId = await nextId("categories");
-      await putDoc("categories", cId, { name: cBlock.name, service_id: sId });
-      for (const it of cBlock.items) {
-        const iId = await nextId("items");
-        await putDoc("items", iId, {
-          name: it.name,
-          price: Number(it.price),
-          units: Number(it.units || 1),
-          description: it.description || "",
-          category_id: cId,
-          business_id: null,
-        });
-      }
+
+  // 2. Ensure exact 4 Services (Tintorería=1, Lavandería=2, Planchado=3, Sastrería=4 or reuse existing IDs)
+  const serviceIdByName = {};
+  const usedIds = new Set();
+
+  for (const s of existingServices) {
+    const lower = String(s.name || "").trim().toLowerCase();
+    let canonical = null;
+    if (lower.startsWith("tintorer")) canonical = "Tintorería";
+    else if (lower.startsWith("lavander")) canonical = "Lavandería";
+    else if (lower.startsWith("planchad")) canonical = "Planchado";
+    else if (lower.startsWith("sastrer")) canonical = "Sastrería";
+
+    if (canonical && !serviceIdByName[canonical]) {
+      serviceIdByName[canonical] = Number(s.id);
+      usedIds.add(Number(s.id));
+      batch.set(doc(db, "services", String(s.id)), { id: Number(s.id), name: canonical });
+    } else {
+      batch.delete(doc(db, "services", String(s.id)));
     }
   }
-  await setDoc(seedFlagRef, { seeded_at: new Date().toISOString() });
+
+  let nextSvcId = usedIds.size ? Math.max(...usedIds) + 1 : 1;
+  for (const block of MASTER_SERVICES_CATEGORIES) {
+    if (!serviceIdByName[block.service]) {
+      serviceIdByName[block.service] = nextSvcId;
+      batch.set(doc(db, "services", String(nextSvcId)), { id: nextSvcId, name: block.service });
+      nextSvcId++;
+    }
+  }
+  batch.set(doc(db, "counters", "services"), { seq: nextSvcId }, { merge: true });
+
+  // 3. Clean old placeholder categories & items (safe when no orders exist)
+  if (existingOrders.length === 0) {
+    for (const c of existingCategories) {
+      batch.delete(doc(db, "categories", String(c.id)));
+    }
+    for (const it of existingItems) {
+      batch.delete(doc(db, "items", String(it.id)));
+    }
+  }
+
+  let catSeq = 1;
+  for (const block of MASTER_SERVICES_CATEGORIES) {
+    const sId = serviceIdByName[block.service];
+    const sortedCats = [...block.categories].sort((a, b) =>
+      a.localeCompare(b, "es", { sensitivity: "base" })
+    );
+    for (const catName of sortedCats) {
+      batch.set(doc(db, "categories", String(catSeq)), {
+        id: catSeq,
+        name: catName,
+        service_id: sId,
+      });
+      catSeq++;
+    }
+  }
+  batch.set(doc(db, "counters", "categories"), { seq: catSeq }, { merge: true });
+
+  // 4. Replace Colors (45), Prints (16), Defects (20) cleanly sorted A-Z
+  for (const c of existingColors) batch.delete(doc(db, "colors", String(c.id)));
+  for (const p of existingPrints) batch.delete(doc(db, "prints", String(p.id)));
+  for (const d of existingDefects) batch.delete(doc(db, "defects", String(d.id)));
+
+  let colorSeq = 1;
+  for (const c of [...DEFAULT_COLORS].sort(sortAlphaEs)) {
+    batch.set(doc(db, "colors", String(colorSeq)), {
+      id: colorSeq,
+      name: c.name,
+      hex_code: c.hex_code,
+    });
+    colorSeq++;
+  }
+  batch.set(doc(db, "counters", "colors"), { seq: colorSeq }, { merge: true });
+
+  let printSeq = 1;
+  for (const p of [...DEFAULT_PRINTS].sort(sortAlphaEs)) {
+    batch.set(doc(db, "prints", String(printSeq)), {
+      id: printSeq,
+      name: p.name,
+    });
+    printSeq++;
+  }
+  batch.set(doc(db, "counters", "prints"), { seq: printSeq }, { merge: true });
+
+  let defectSeq = 1;
+  for (const d of [...DEFAULT_DEFECTS].sort(sortAlphaEs)) {
+    batch.set(doc(db, "defects", String(defectSeq)), {
+      id: defectSeq,
+      name: d.name,
+    });
+    defectSeq++;
+  }
+  batch.set(doc(db, "counters", "defects"), { seq: defectSeq }, { merge: true });
+
+  // Mark seeded flags
+  const ts = new Date().toISOString();
+  batch.set(doc(db, "meta", "catalog_seeded"), { seeded_at: ts });
+  batch.set(flagRef, { synced_at: ts, total_categories: catSeq - 1 });
+
+  await batch.commit();
+}
+
+export async function seedDefaultLaundryCatalog() {
+  if (!catalogSyncPromise) {
+    catalogSyncPromise = runFullCatalogSyncV3().finally(() => {
+      catalogSyncPromise = null;
+    });
+  }
+  return catalogSyncPromise;
 }
 
 export async function listRoles() {
@@ -163,19 +364,30 @@ export async function listRoles() {
 
 // --- Services ---
 export async function listServices() {
+  await seedDefaultLaundryCatalog();
   const items = await getAllDocs("services");
-  return items.sort((a, b) => a.id - b.id);
+  const orderIndex = { "Tintorería": 1, "Lavandería": 2, "Planchado": 3, "Sastrería": 4 };
+  return items.sort(
+    (a, b) => (orderIndex[a.name] || 99) - (orderIndex[b.name] || 99) || sortAlphaEs(a, b)
+  );
 }
 
 export async function getService(serviceId) {
+  await seedDefaultLaundryCatalog();
   const s = await getById("services", normId(serviceId));
   if (!s) throw new Error("Servicio no encontrado");
   return s;
 }
 
 export async function createService(payload) {
+  const cleanName = String(payload.name || "").trim();
+  if (!cleanName) throw new Error("El nombre del servicio es obligatorio.");
+  const existing = await getAllDocs("services");
+  if (existing.some((s) => String(s.name || "").trim().toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`El servicio '${cleanName}' ya existe.`);
+  }
   const id = await nextId("services");
-  return putDoc("services", id, { name: String(payload.name || "").trim() });
+  return putDoc("services", id, { name: cleanName });
 }
 
 export async function updateService(serviceId, payload) {
@@ -187,17 +399,29 @@ export async function updateService(serviceId, payload) {
 }
 
 export async function deleteService(serviceId) {
-  await removeDoc("services", normId(serviceId));
+  const sId = normId(serviceId);
+  const cats = (await getAllDocs("categories")).filter((c) => Number(c.service_id) === Number(sId));
+  const allItems = cats.length ? await getAllDocs("items") : [];
+  for (const cat of cats) {
+    const catItems = allItems.filter((it) => Number(it.category_id) === Number(cat.id));
+    for (const it of catItems) {
+      await removeDoc("items", it.id);
+    }
+    await removeDoc("categories", cat.id);
+  }
+  await removeDoc("services", sId);
   return { ok: true };
 }
 
-// --- Categories ---
+// --- Categories (always sorted A-Z) ---
 export async function listCategories(serviceId = null) {
+  await seedDefaultLaundryCatalog();
   const all = await getAllDocs("categories");
-  const filtered = serviceId !== null && serviceId !== undefined
-    ? all.filter((c) => Number(c.service_id) === Number(serviceId))
-    : all;
-  return filtered.sort((a, b) => a.id - b.id);
+  const filtered =
+    serviceId !== null && serviceId !== undefined
+      ? all.filter((c) => Number(c.service_id) === Number(serviceId))
+      : all;
+  return filtered.sort(sortAlphaEs);
 }
 
 export async function getCategory(categoryId) {
@@ -208,9 +432,15 @@ export async function getCategory(categoryId) {
 
 export async function createCategory(serviceId, payload) {
   const sId = normId(serviceId ?? payload.service_id);
+  const cleanName = String(payload.name || "").trim();
+  if (!cleanName) throw new Error("El nombre de la categoría es obligatorio.");
+  const existing = await listCategories(sId);
+  if (existing.some((c) => String(c.name || "").trim().toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`La categoría '${cleanName}' ya existe en este servicio.`);
+  }
   const id = await nextId("categories");
   return putDoc("categories", id, {
-    name: String(payload.name || "").trim(),
+    name: cleanName,
     service_id: sId,
   });
 }
@@ -225,11 +455,16 @@ export async function updateCategory(categoryId, payload) {
 }
 
 export async function deleteCategory(categoryId) {
-  await removeDoc("categories", normId(categoryId));
+  const cId = normId(categoryId);
+  const items = (await getAllDocs("items")).filter((it) => Number(it.category_id) === Number(cId));
+  for (const it of items) {
+    await removeDoc("items", it.id);
+  }
+  await removeDoc("categories", cId);
   return { ok: true };
 }
 
-// --- Items (with Business + Branch price override resolution) ---
+// --- Items (with Business + Branch price override resolution, sorted A-Z) ---
 export async function listItems({ categoryId = null, branchId = null, businessId = null } = {}) {
   const claims = getSessionClaims();
   const bizId = normId(businessId ?? claims.business_id);
@@ -252,7 +487,6 @@ export async function listItems({ categoryId = null, branchId = null, businessId
       if (categoryId !== null && categoryId !== undefined && Number(it.category_id) !== Number(categoryId)) {
         return false;
       }
-      // Show master items (business_id == null) and items created by this business
       if (bizId && it.business_id && Number(it.business_id) !== Number(bizId)) {
         return false;
       }
@@ -264,7 +498,7 @@ export async function listItems({ categoryId = null, branchId = null, businessId
       price: overrideMap[it.id] !== undefined ? overrideMap[it.id] : Number(it.price),
       has_branch_override: overrideMap[it.id] !== undefined,
     }))
-    .sort((a, b) => a.id - b.id);
+    .sort(sortAlphaEs);
 }
 
 export async function getItem(itemId) {
@@ -299,7 +533,6 @@ export async function updateItem(itemId, payload) {
   const existing = await getById("items", normId(itemId));
   if (!existing) throw new Error("Artículo no encontrado");
 
-  // If branch_id override is passed specifically by branch manager/business admin on a global item
   if (payload.branch_id && existing.business_id === null && claims.role !== "super_admin") {
     const key = `${payload.branch_id}_${existing.id}`;
     await setDoc(doc(db, "branch_item_prices", key), {
@@ -326,15 +559,22 @@ export async function deleteItem(itemId) {
   return { ok: true };
 }
 
-// --- Details: Colors, Prints, Defects ---
+// --- Details: Colors, Prints, Defects (always sorted A-Z) ---
 export async function listDetailCollection(colName) {
+  await seedDefaultLaundryCatalog();
   const list = await getAllDocs(colName);
-  return list.sort((a, b) => a.id - b.id);
+  return list.sort(sortAlphaEs);
 }
 
 export async function createDetailItem(colName, payload) {
+  const cleanName = String(payload.name || "").trim();
+  if (!cleanName) throw new Error("El nombre es obligatorio.");
+  const existing = await getAllDocs(colName);
+  if (existing.some((x) => String(x.name || "").trim().toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`'${cleanName}' ya existe.`);
+  }
   const id = await nextId(colName);
-  const docData = { name: String(payload.name || "").trim() };
+  const docData = { name: cleanName };
   if (colName === "colors") docData.hex_code = payload.hex_code || "#cccccc";
   return putDoc(colName, id, docData);
 }

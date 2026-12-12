@@ -1,6 +1,6 @@
 // src/components/BranchSelector.jsx
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Box,
@@ -28,7 +28,7 @@ const getAuthClaims = () => {
 
 function BranchSelector() {
   const navigate = useNavigate();
-  const claims = getAuthClaims();
+  const claims = useMemo(() => getAuthClaims(), []);
 
   const [businessName, setBusinessName] = useState("");
   const [branches, setBranches] = useState([]);

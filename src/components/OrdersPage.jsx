@@ -23,6 +23,7 @@ const STATUS_COLORS = {
   "En Proceso": "warning",
   "En Produccin": "warning",
   "Pendiente": "warning",
+  "En Ensamblaje": "primary",
   "Listo": "info",
   "Entregada": "success",
   "Entregado": "success",

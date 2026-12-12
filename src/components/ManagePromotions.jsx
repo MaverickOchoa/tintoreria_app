@@ -19,6 +19,7 @@ import EditIcon from "@mui/icons-material/Edit";
 import CampaignIcon from "@mui/icons-material/Campaign";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import SendIcon from "@mui/icons-material/Send";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import { Autocomplete } from "@mui/material";
 import BlockIcon from "@mui/icons-material/Block";
 
@@ -129,8 +130,10 @@ export default function ManagePromotions() {
   const [pushCampaign, setPushCampaign] = useState({ title: "", body: "", target_type: "all", target_id: "" });
   const [pushSending, setPushSending] = useState(false);
   const [clients, setClients] = useState([]);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiDrafting, setAiDrafting] = useState(false);
 
-  // â”€â”€ Load all â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Load all ──────────────────────────────────────────────────────
   useEffect(() => {
     loadAll();
     loadMessageData();
@@ -139,7 +142,64 @@ export default function ManagePromotions() {
     fetch(`${API}/client-types`,                              { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).then(d => setClientTypes((Array.isArray(d) ? d : (d.client_types || [])))).catch(() => {});
     fetch(`${API}/businesses/${claims.business_id}/branches`,        { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).then(d => setBranches((Array.isArray(d) ? d : (d.branches || [])))).catch(() => {});
     fetch(`${API}/businesses/${claims.business_id}/clients`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).then(d => setClients((Array.isArray(d) ? d : (d.clients || [])))).catch(() => {});
+    fetch(`${API}/businesses/${claims.business_id}`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).then(d => setAiEnabled(Boolean(d?.ai_enabled))).catch(() => {});
   }, []);
+
+  const handleDraftTriggerWithAI = async (trigger, channel) => {
+    setAiDrafting(true);
+    setMsgState(null);
+    try {
+      const res = await fetch(`${API}/ai/draft-promo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          channel,
+          trigger_type: trigger,
+          goal: TRIGGER_META[trigger]?.label || "",
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.message || "No se pudo redactar con IA");
+      if (channel === "email") {
+        if (d.subject) setEditEmailSubject(d.subject);
+        if (d.body) setEditEmailBody(d.body);
+      } else if (d.body) {
+        setEditWaText(d.body);
+      }
+    } catch (e) {
+      setMsgState({ type: "error", text: e.message });
+    } finally {
+      setAiDrafting(false);
+    }
+  };
+
+  const handleDraftCampaignWithAI = async () => {
+    setAiDrafting(true);
+    setCampaignMsg(null);
+    try {
+      const res = await fetch(`${API}/ai/draft-promo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          channel: campaignForm.channel,
+          goal: campaignForm.name
+            ? `Campaña "${campaignForm.name}" (${campaignForm.campaign_type === "birthday" ? "cumpleaños del cliente" : "promoción especial"})`
+            : "Promoción atractiva de tintorería, lavandería y planchado",
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.message || "No se pudo redactar con IA");
+      setCampaignForm((p) => ({
+        ...p,
+        ...(p.channel === "email" && d.subject ? { subject: d.subject } : {}),
+        ...(d.body ? { message_body: d.body } : {}),
+      }));
+    } catch (e) {
+      setCampaignMsg({ type: "error", text: e.message });
+    } finally {
+      setAiDrafting(false);
+    }
+  };
 
   const loadAll = () =>
     fetch(`${API}/promotions`, { headers: { Authorization: `Bearer ${token}` } })
@@ -366,12 +426,24 @@ export default function ManagePromotions() {
                           value={channel === "email" ? editEmailBody : editWaText}
                           onChange={e => channel === "email" ? setEditEmailBody(e.target.value) : setEditWaText(e.target.value)}
                           sx={{ mb: 1.5 }} />
-                        <Stack direction="row" spacing={1}>
+                        <Stack direction="row" spacing={1} flexWrap="wrap">
                           <Button variant="contained" startIcon={<SaveIcon />} size="small" disabled={savingMsg}
                             onClick={() => handleSaveMessage(trigger)}
                             sx={{ bgcolor: channel === "whatsapp" ? "#25D366" : "#4361ee", "&:hover": { bgcolor: channel === "whatsapp" ? "#1ebe5c" : "#3251d3" } }}>
                             {savingMsg ? "Guardando…" : "Guardar"}
                           </Button>
+                          {aiEnabled && (
+                            <Button
+                              variant="outlined"
+                              color="secondary"
+                              size="small"
+                              disabled={aiDrafting}
+                              startIcon={aiDrafting ? <CircularProgress size={14} color="secondary" /> : <AutoAwesomeIcon />}
+                              onClick={() => handleDraftTriggerWithAI(trigger, channel)}
+                            >
+                              Redactar con IA
+                            </Button>
+                          )}
                           <Button size="small" onClick={() => setEditingTrigger(null)}>Cancelar</Button>
                         </Stack>
                       </Box>
@@ -498,6 +570,20 @@ export default function ManagePromotions() {
 
                 {/* ── Fila 3: Mensaje ancho completo ── */}
                 <Box sx={{ mt: 2 }}>
+                  {aiEnabled && (
+                    <Box display="flex" justifyContent="flex-end" mb={1}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="secondary"
+                        disabled={aiDrafting}
+                        startIcon={aiDrafting ? <CircularProgress size={14} color="secondary" /> : <AutoAwesomeIcon />}
+                        onClick={handleDraftCampaignWithAI}
+                      >
+                        Redactar campaña con IA
+                      </Button>
+                    </Box>
+                  )}
                   <TextField fullWidth multiline minRows={4} label="Mensaje" value={campaignForm.message_body}
                     onChange={e => setCampaignForm(p => ({ ...p, message_body: e.target.value }))}
                     helperText="Usa {nombre} para el nombre del cliente" required />

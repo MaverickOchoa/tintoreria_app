@@ -9,25 +9,38 @@ import {
 } from "../helpers";
 import { createDefaultRegisterForBranch } from "./tenantService";
 
+const registerInitLocks = new Map();
+
 export async function listCashRegisters(branchId) {
   const claims = getSessionClaims();
   const brId = normId(branchId ?? claims.branch_id);
   if (!brId) return [];
 
-  let regs = (await getAllDocs("cash_registers")).filter(
-    (r) => Number(r.branch_id) === Number(brId) && r.is_active !== false
-  );
-
-  if (!regs.length) {
-    const branch = await getById("branches", brId);
-    const bizId = branch?.business_id ?? claims.business_id;
-    if (bizId) {
-      const created = await createDefaultRegisterForBranch(bizId, brId, "Caja Principal");
-      regs = [created];
-    }
+  if (registerInitLocks.has(brId)) {
+    return registerInitLocks.get(brId);
   }
 
-  return regs.sort((a, b) => a.id - b.id);
+  const work = (async () => {
+    let regs = (await getAllDocs("cash_registers")).filter(
+      (r) => Number(r.branch_id) === Number(brId) && r.is_active !== false
+    );
+
+    if (!regs.length) {
+      const branch = await getById("branches", brId);
+      const bizId = branch?.business_id ?? claims.business_id;
+      if (bizId) {
+        const created = await createDefaultRegisterForBranch(bizId, brId, "Caja Principal");
+        regs = [created];
+      }
+    }
+
+    return regs.sort((a, b) => a.id - b.id);
+  })().finally(() => {
+    registerInitLocks.delete(brId);
+  });
+
+  registerInitLocks.set(brId, work);
+  return work;
 }
 
 export async function createCashRegister({ branch_id, name }) {

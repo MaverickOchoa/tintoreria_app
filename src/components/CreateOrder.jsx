@@ -212,6 +212,8 @@ export default function CreateOrder() {
   const [deliveryDate, setDeliveryDate] = useState(null);
   const [deliveryDateOverride, setDeliveryDateOverride] = useState("");
   const [userEditedDate, setUserEditedDate] = useState(false);
+  const [bizHoursList, setBizHoursList] = useState([]);
+  const [bizHolidaysList, setBizHolidaysList] = useState([]);
 
   const [loadingClient, setLoadingClient]   = useState(true);
   const [loadingCats, setLoadingCats]       = useState(false);
@@ -300,6 +302,17 @@ export default function CreateOrder() {
         .then(r => r.json())
         .then(d => setActivePromos((Array.isArray(d) ? d : (d.promotions || []))))
         .catch(console.error);
+
+    if (claims.business_id) {
+      fetch(`${API}/businesses/${claims.business_id}/hours`, { headers: { Authorization: `Bearer ${token}` } })
+        .then(r => r.json())
+        .then(d => setBizHoursList(Array.isArray(d) ? d : (d.hours || [])))
+        .catch(() => {});
+      fetch(`${API}/businesses/${claims.business_id}/holidays`, { headers: { Authorization: `Bearer ${token}` } })
+        .then(r => r.json())
+        .then(d => setBizHolidaysList(Array.isArray(d) ? d : []))
+        .catch(() => {});
+    }
   }, [clientId, token]);
 
   // Multiplicador de precio según urgencia
@@ -320,20 +333,58 @@ export default function CreateOrder() {
     setUrgency(newUrgency);
   };
 
-  // Calcular fecha de entrega estimada al cambiar urgencia (solo si el usuario no la editó)
+  // Calcular fecha de entrega estimada al cambiar urgencia respetando horarios y festivos activos
   useEffect(() => {
     if (userEditedDate) return;
-    const daysMap = { normal: businessConfig.normal_days || 3, urgent: businessConfig.urgent_days || 1, extra_urgent: businessConfig.extra_urgent_days || 0 };
+    const daysMap = {
+      normal: businessConfig.normal_days ?? 3,
+      urgent: businessConfig.urgent_days ?? 1,
+      extra_urgent: businessConfig.extra_urgent_days ?? 0,
+    };
     const days = daysMap[urgency];
-    let d = new Date();
+    const hoursMap = {};
+    bizHoursList.forEach(h => { hoursMap[Number(h.day_of_week)] = h; });
+
+    const isBlockedHoliday = (dt) => {
+      const y = dt.getFullYear();
+      const m = dt.getMonth() + 1;
+      const dayNum = dt.getDate();
+      const ymd = `${y}-${String(m).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+      for (const h of bizHolidaysList) {
+        if (h.is_active === false) continue;
+        if (h.rule === "nth_monday") {
+          if (m === Number(h.month) && dt.getDay() === 1 && Math.ceil(dayNum / 7) === Number(h.nth)) return true;
+          continue;
+        }
+        if (h.rule === "sexenio_oct1") {
+          if (m === 10 && dayNum === 1 && (y - 2024) % 6 === 0) return true;
+          continue;
+        }
+        if (h.is_recurring && Number(h.month) === m && Number(h.day) === dayNum) return true;
+        if (!h.is_recurring && (h.specific_date || h.date) && String(h.specific_date || h.date).slice(0, 10) === ymd) return true;
+      }
+      return false;
+    };
+
+    const d = new Date();
     let added = 0;
-    while (added < days) {
+    let guard = 0;
+    while (added < days && guard < 60) {
+      guard++;
       d.setDate(d.getDate() + 1);
-      if (d.getDay() !== 0) added++;
+      const jsDay = d.getDay();
+      const pyDow = jsDay === 0 ? 6 : jsDay - 1;
+      const bh = hoursMap[pyDow];
+      if (bh ? !bh.is_open : jsDay === 0) continue;
+      if (isBlockedHoliday(d)) continue;
+      added++;
     }
+
+    const pad = (n) => String(n).padStart(2, "0");
+    const localStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
     setDeliveryDate(d.toISOString());
-    setDeliveryDateOverride(d.toISOString().slice(0, 16));
-  }, [urgency, businessConfig.normal_days, businessConfig.urgent_days, businessConfig.extra_urgent_days, userEditedDate]);
+    setDeliveryDateOverride(localStr);
+  }, [urgency, businessConfig.normal_days, businessConfig.urgent_days, businessConfig.extra_urgent_days, userEditedDate, bizHoursList, bizHolidaysList]);
 
   const handleServiceClick = async (svc) => {
     setSelectedService(svc);

@@ -178,11 +178,11 @@ export default function ManageClientConfig() {
         <Paper elevation={2} sx={{ p: 3, borderRadius: 3, mb: 3 }}>
           <Typography variant="h6" fontWeight={700} mb={0.5}>Tipos de Cliente</Typography>
           <Typography variant="body2" color="text.secondary" mb={2}>
-            Define los tipos o niveles que tendrán tus clientes (ej. Regular, VIP, Preferente).
+            Todo cliente inicia automáticamente como <strong>Nuevo</strong> y al llegar a su <strong>3ª visita</strong> pasa automáticamente a <strong>Frecuente</strong>. Agrega aquí niveles adicionales para tu negocio (ej. VIP, Preferente, Corporativo) para asignarlos desde tu backoffice.
           </Typography>
 
           <Box display="flex" gap={1} mb={2}>
-            <TextField size="small" label="Nuevo tipo" value={newType}
+            <TextField size="small" label="Nuevo tipo personalizado (ej. VIP)" value={newType}
               onChange={e => setNewType(e.target.value.replace(/\b\w/g, c => c.toUpperCase()))}
               onKeyDown={e => e.key === "Enter" && handleAddType()}
               sx={{ flex: 1 }} inputProps={{ maxLength: 60 }} />
@@ -196,11 +196,18 @@ export default function ManageClientConfig() {
 
           <Box display="flex" flexWrap="wrap" gap={1}>
             {types.length === 0 && <Typography variant="body2" color="text.secondary">Sin tipos definidos.</Typography>}
-            {types.map(t => (
-              <Chip key={t.id} label={t.name}
-                onDelete={() => handleDeleteType(t.id)}
-                color="primary" variant="outlined" />
-            ))}
+            {types.map(t => {
+              const isSystemBase = t.is_system || ["nuevo", "frecuente"].includes(String(t.name || "").toLowerCase());
+              return (
+                <Chip
+                  key={t.id}
+                  label={isSystemBase ? `${t.name} (Automático)` : t.name}
+                  onDelete={isSystemBase ? undefined : () => handleDeleteType(t.id)}
+                  color={isSystemBase ? "secondary" : "primary"}
+                  variant={isSystemBase ? "filled" : "outlined"}
+                />
+              );
+            })}
           </Box>
         </Paper>
 

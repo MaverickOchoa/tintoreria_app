@@ -4,7 +4,7 @@ import {
   Box, Paper, Typography, Divider, CircularProgress, Alert,
   Button, Grid, Chip, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, IconButton, Collapse,
-  TextField, Dialog, DialogTitle, DialogContent, DialogActions,
+  TextField, Dialog, DialogTitle, DialogContent, DialogActions, MenuItem,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -26,8 +26,9 @@ const STATUS_COLORS = {
   "Creada": "secondary",
   "En proceso": "warning",
   "En Proceso": "warning",
-  "En Produccin": "warning",
+  "En Producción": "warning",
   "Pendiente": "warning",
+  "En Ensamblaje": "primary",
   "Listo": "info",
   "Entregada": "success",
   "Entregado": "success",
@@ -152,11 +153,14 @@ export default function ClientProfile() {
   const claims = getClaims();
 
   const [client, setClient] = useState(null);
+  const [clientTypes, setClientTypes] = useState([]);
   const [orders, setOrders] = useState([]);
   const [discounts, setDiscounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [pwdOpen, setPwdOpen] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
+  const [emailMsg, setEmailMsg] = useState(null);
 
   useEffect(() => {
     setLoading(true);
@@ -165,13 +169,49 @@ export default function ClientProfile() {
       fetch(`${API}/clients/${clientId}`, { headers: h }).then(r => r.json()),
       fetch(`${API}/orders?client_id=${clientId}`, { headers: h }).then(r => r.json()).catch(() => ({ orders: [] })),
       fetch(`${API}/clients/${clientId}/discounts`, { headers: h }).then(r => r.json()).catch(() => ({ discounts: [] })),
-    ]).then(([c, o, d]) => {
+      fetch(`${API}/client-types`, { headers: h }).then(r => r.json()).catch(() => []),
+    ]).then(([c, o, d, ct]) => {
       setClient(c);
       setOrders(((Array.isArray(o) ? o : (o.orders || []))).sort((a, b) => b.id - a.id));
       setDiscounts((Array.isArray(d) ? d : (d.discounts || [])));
+      setClientTypes(Array.isArray(ct) ? ct : (ct.client_types || []));
       setLoading(false);
     }).catch(() => { setError("Error al cargar los datos del cliente"); setLoading(false); });
   }, [clientId, token]);
+
+  const handleChangeClientType = async (newTypeId) => {
+    try {
+      const res = await fetch(`${API}/clients/${clientId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ client_type_id: Number(newTypeId) }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setClient(data.client || data);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleResendWelcome = async () => {
+    setResendingEmail(true);
+    setEmailMsg(null);
+    try {
+      const res = await fetch(`${API}/clients/${clientId}/resend-welcome`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || "No se pudo reenviar el correo.");
+      setEmailMsg({ type: "success", text: `Correo de acceso enviado a ${client.email}` });
+    } catch (e) {
+      setEmailMsg({ type: "warning", text: e.message });
+    } finally {
+      setResendingEmail(false);
+    }
+  };
 
   if (loading) return <Box sx={{ display: "flex", justifyContent: "center", mt: 8 }}><CircularProgress /></Box>;
   if (error) return <Box sx={{ p: 3 }}><Alert severity="error">{error}</Alert></Box>;
@@ -186,7 +226,26 @@ export default function ClientProfile() {
         <Typography variant="h5" fontWeight={700}>
           {client.full_name} {client.last_name || ""}
         </Typography>
-        {client.client_type_name && <Chip label={client.client_type_name} color="primary" size="small" />}
+        <Chip
+          label={client.client_type_name || "Nuevo"}
+          color={client.client_type_name === "Frecuente" ? "success" : (client.client_type_name || "Nuevo") === "Nuevo" ? "info" : "secondary"}
+          size="small"
+        />
+        <Chip label={`${orders.filter(o => !["Cancelado", "Cancelada"].includes(o.status)).length} visita(s)`} variant="outlined" size="small" />
+        {canManage && clientTypes.length > 0 && (
+          <TextField
+            select
+            size="small"
+            label="Cambiar Tipo"
+            value={client.client_type_id || ""}
+            onChange={(e) => handleChangeClientType(e.target.value)}
+            sx={{ minWidth: 160, ml: 1 }}
+          >
+            {clientTypes.map((t) => (
+              <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
+            ))}
+          </TextField>
+        )}
       </Stack>
 
       <Grid container spacing={3}>
@@ -246,11 +305,28 @@ export default function ClientProfile() {
               </Box>
             </Stack>
             {canManage && (
-              <Stack direction="row" spacing={1} mt={2}>
+              <Stack direction="row" spacing={1} mt={2} flexWrap="wrap" useFlexGap>
                 <Button size="small" variant="outlined" startIcon={<LockIcon />} onClick={() => setPwdOpen(true)}>
                   Cambiar contraseña
                 </Button>
+                {client.email && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="info"
+                    disabled={resendingEmail}
+                    startIcon={resendingEmail ? <CircularProgress size={14} /> : <EmailIcon />}
+                    onClick={handleResendWelcome}
+                  >
+                    Reenviar accesos
+                  </Button>
+                )}
               </Stack>
+            )}
+            {emailMsg && (
+              <Alert severity={emailMsg.type} sx={{ mt: 1.5 }} onClose={() => setEmailMsg(null)}>
+                {emailMsg.text}
+              </Alert>
             )}
           </Paper>
 

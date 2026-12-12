@@ -140,7 +140,13 @@ export default function BusinessSchedule({ businessId, token }) {
         <Box display="flex" flexWrap="wrap" gap={1}>
           {holidays.map(h => (
             <Chip key={h.id}
-              label={h.is_recurring ? `${h.name} (${h.day}/${h.month})` : `${h.name} (${h.specific_date})`}
+              label={
+                h.label_date
+                  ? `${h.name} (${h.label_date})`
+                  : h.is_recurring
+                  ? `${h.name} (${h.day}/${h.month})`
+                  : `${h.name} (${h.specific_date})`
+              }
               color={h.is_active ? "primary" : "default"}
               variant={h.is_active ? "filled" : "outlined"}
               onClick={() => toggleHoliday(h)}

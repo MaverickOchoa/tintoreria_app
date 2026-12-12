@@ -20,6 +20,8 @@ import Badge from "@mui/material/Badge";
 import DownloadIcon from "@mui/icons-material/Download";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import NotificationsOffIcon from "@mui/icons-material/NotificationsOff";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import ClientAIAssistant from "./ClientAIAssistant";
 
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:5000";
@@ -31,7 +33,7 @@ function TabPanel({ children, value, index }) {
 }
 
 function useBranding(businessId) {
-  const [brand, setBrand] = useState({ portal_primary_color: "#1976d2", portal_bg_color: "#f5f5f5", portal_slogan: "", portal_logo_url: "", name: "" });
+  const [brand, setBrand] = useState({ portal_primary_color: "#1976d2", portal_bg_color: "#f5f5f5", portal_slogan: "", portal_logo_url: "", name: "", ai_enabled: false });
   useEffect(() => {
     if (!businessId) return;
     fetch(`${API}/businesses/${businessId}/public`)
@@ -46,7 +48,9 @@ export default function ClientPortal() {
   const navigate = useNavigate();
   const token = localStorage.getItem("client_access_token");
   const clientInfo = JSON.parse(localStorage.getItem("client_info") || "{}");
-  const brand = useBranding(clientInfo.business_id);
+  const [me, setMe] = useState(null);
+  const brand = useBranding(clientInfo.business_id || me?.business_id);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
 
   const [tab, setTab] = useState(0);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -54,7 +58,6 @@ export default function ClientPortal() {
   const [pushStatus, setPushStatus] = useState(Notification.permission);
   const [isSubscribing, setIsSubscribing] = useState(false);
   const [showIosPrompt, setShowIosPrompt] = useState(false);
-  const [me, setMe] = useState(null);
   const [orders, setOrders] = useState([]);
   const [discounts, setDiscounts] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -204,6 +207,7 @@ export default function ClientPortal() {
     const low = s.toLowerCase();
     if (low.includes("entregad")) return "success";
     if (low.includes("list")) return "info";
+    if (low.includes("ensambl")) return "primary";
     if (low.includes("cancel")) return "error";
     return "warning";
   };
@@ -278,6 +282,22 @@ export default function ClientPortal() {
                 sx={{ borderRadius: "20px", opacity: "0.8 !important" }}
               >
                 Notificaciones Activas
+              </Button>
+            )}
+
+            {brand?.ai_enabled && (
+              <Button
+                variant="outlined"
+                startIcon={<AutoAwesomeIcon />}
+                onClick={() => setAiChatOpen(true)}
+                sx={{
+                  borderRadius: "20px",
+                  borderColor: brand.portal_primary_color,
+                  color: brand.portal_primary_color,
+                  fontWeight: 700,
+                }}
+              >
+                Asistente IA 24/7
               </Button>
             )}
           </Stack>
@@ -542,6 +562,13 @@ export default function ClientPortal() {
           )}
         </Paper>
       </Box>
+
+      <ClientAIAssistant
+        brand={brand}
+        clientName={me?.full_name || ""}
+        openExternal={aiChatOpen}
+        onOpenChange={setAiChatOpen}
+      />
 
       {/* BOTTOM NAVIGATION — solo íconos */}
       <Paper elevation={8} sx={{

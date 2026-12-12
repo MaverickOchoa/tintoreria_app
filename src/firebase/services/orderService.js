@@ -11,7 +11,7 @@ import {
   putDoc,
 } from "../helpers";
 import { getBranchConfig, getBusinessHours, listHolidays } from "./tenantService";
-import { sendClientMessage } from "./clientService";
+import { sendClientMessage, evaluateClientVisitUpgrade, dispatchTriggerEmailIfEnabled } from "./clientService";
 
 async function getActiveShiftId(branchId) {
   if (!branchId) return null;
@@ -39,6 +39,38 @@ async function allocateNextFolio(branchId) {
   });
 }
 
+function isDateActiveHoliday(dateObj, activeHolidays) {
+  const y = dateObj.getFullYear();
+  const m = dateObj.getMonth() + 1;
+  const d = dateObj.getDate();
+  const ymd = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+  for (const h of activeHolidays) {
+    if (h.is_active === false) continue;
+    if (h.rule === "nth_monday") {
+      if (m === Number(h.month) && dateObj.getDay() === 1 && Math.ceil(d / 7) === Number(h.nth)) {
+        return true;
+      }
+      continue;
+    }
+    if (h.rule === "sexenio_oct1") {
+      if (m === 10 && d === 1 && (y - 2024) % 6 === 0) {
+        return true;
+      }
+      continue;
+    }
+    if (h.is_recurring && Number(h.month) === m && Number(h.day) === d) {
+      return true;
+    }
+    if (!h.is_recurring && (h.specific_date || h.date)) {
+      if (String(h.specific_date || h.date).slice(0, 10) === ymd) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 async function computeDeliveryDateIso(businessId, workingDays) {
   const now = new Date();
   if (!workingDays || workingDays <= 0) {
@@ -53,7 +85,6 @@ async function computeDeliveryDateIso(businessId, workingDays) {
   for (const h of hours) {
     hoursMap[Number(h.day_of_week)] = h;
   }
-  const holidayDates = new Set(holidays.map((h) => String(h.date || "").slice(0, 10)));
 
   const cursor = new Date(now);
   let added = 0;
@@ -66,8 +97,7 @@ async function computeDeliveryDateIso(businessId, workingDays) {
     const pyDow = jsDay === 0 ? 6 : jsDay - 1;
     const bh = hoursMap[pyDow];
     if (bh ? !bh.is_open : pyDow === 6) continue;
-    const ymd = cursor.toISOString().slice(0, 10);
-    if (holidayDates.has(ymd)) continue;
+    if (isDateActiveHoliday(cursor, holidays)) continue;
     added++;
   }
 
@@ -259,13 +289,37 @@ export async function createOrder(data) {
     garment_tickets: garmentTickets,
   });
 
+  // Automatically evaluate visit count and upgrade Nuevo -> Frecuente on 3rd visit
+  await evaluateClientVisitUpgrade(client.id, branch?.business_id ?? claims.business_id);
+
   return { message: "Orden creada.", order: orderDoc };
+}
+
+const ONE_HOUR_MS = 60 * 60 * 1000;
+
+export async function autoAdvanceOrdersIfDue(ordersList) {
+  if (!Array.isArray(ordersList) || ordersList.length === 0) return ordersList;
+  const nowMs = Date.now();
+  const result = [];
+  for (const o of ordersList) {
+    if (o && o.status === "Creada" && o.order_date) {
+      const createdMs = new Date(o.order_date).getTime();
+      if (!Number.isNaN(createdMs) && nowMs - createdMs >= ONE_HOUR_MS) {
+        const updated = await putDoc("orders", o.id, { ...o, status: "En proceso" });
+        result.push(updated);
+        continue;
+      }
+    }
+    result.push(o);
+  }
+  return result;
 }
 
 export async function listOrders({ branch_id = null, client_id = null, status = null } = {}) {
   const claims = getSessionClaims();
   const effectiveBranch = normId(branch_id ?? claims.branch_id);
-  const all = await getAllDocs("orders");
+  const allRaw = await getAllDocs("orders");
+  const all = await autoAdvanceOrdersIfDue(allRaw);
 
   const filtered = all.filter((o) => {
     if (claims.role !== "super_admin") {
@@ -298,6 +352,7 @@ export async function getOrderStats({ branch_id = null } = {}) {
     today_urgent: 0,
     today_extra: 0,
     today_express: 0,
+    in_assembly: 0,
     ready: 0,
     unpaid: 0,
     past_3days: 0,
@@ -307,6 +362,7 @@ export async function getOrderStats({ branch_id = null } = {}) {
   };
 
   for (const o of active) {
+    if (o.status === "En Ensamblaje") stats.in_assembly += 1;
     if (o.status === "Listo") stats.ready += 1;
     if (o.payment_status !== "paid") stats.unpaid += 1;
     if (!o.delivery_date) continue;
@@ -338,7 +394,8 @@ export async function getOrderStats({ branch_id = null } = {}) {
 export async function getOrder(orderId) {
   const o = await getById("orders", normId(orderId));
   if (!o) throw new Error("Orden no encontrada");
-  return o;
+  const [checked] = await autoAdvanceOrdersIfDue([o]);
+  return checked;
 }
 
 export async function getOrderByFolio(folio) {
@@ -352,11 +409,8 @@ export async function getOrderByFolio(folio) {
   });
   if (!match) throw new Error("Orden no encontrada con ese folio.");
 
-  if (["Creada", "Pendiente"].includes(match.status)) {
-    const updated = await putDoc("orders", match.id, { ...match, status: "En Producción" });
-    return updated;
-  }
-  return match;
+  const [checked] = await autoAdvanceOrdersIfDue([match]);
+  return checked;
 }
 
 export async function updateOrderStatus(orderId, payload) {
@@ -388,8 +442,52 @@ export async function updateOrderStatus(orderId, payload) {
       `¡Tu orden ${order.folio} está lista!`,
       "Tus prendas ya están listas para pasar a recogerlas en sucursal."
     );
+    const clientDoc = await getById("clients", order.client_id);
+    if (clientDoc?.email) {
+      dispatchTriggerEmailIfEnabled("order_ready", order.business_id, clientDoc, {
+        folio: order.folio,
+      }).catch(() => {});
+    }
   }
   return saved;
+}
+
+export async function moveOrderToAssemblyByFolio(payload = {}) {
+  const claims = getSessionClaims();
+  const cleanFolio = decodeURIComponent(String(payload.folio || "")).trim().toUpperCase();
+  if (!cleanFolio) throw new Error("Ingresa o escanea el folio de la nota.");
+
+  const all = await getAllDocs("orders");
+  const match = all.find((o) => {
+    if (String(o.folio || "").toUpperCase() !== cleanFolio) return false;
+    if (claims.branch_id && Number(o.branch_id) !== Number(claims.branch_id)) return false;
+    return true;
+  });
+
+  if (!match) throw new Error(`No se encontró ninguna orden con el folio ${cleanFolio}.`);
+  if (["Entregado", "Entregada"].includes(match.status)) {
+    throw new Error(`La orden ${match.folio} ya fue entregada.`);
+  }
+  if (["Cancelado", "Cancelada"].includes(match.status)) {
+    throw new Error(`La orden ${match.folio} está cancelada.`);
+  }
+  if (match.status === "Listo") {
+    throw new Error(
+      `La orden ${match.folio} ya está Lista en carrusel (${match.carousel_position || "sin posición"}).`
+    );
+  }
+
+  const updated = await putDoc("orders", match.id, {
+    ...match,
+    status: "En Ensamblaje",
+    assembly_at: match.assembly_at || nowIso(),
+  });
+
+  return {
+    message: `Orden ${updated.folio} puesta En Ensamblaje.`,
+    already_in_assembly: match.status === "En Ensamblaje",
+    order: updated,
+  };
 }
 
 export async function scanGarmentTicket(orderId, payload) {
@@ -403,9 +501,39 @@ export async function scanGarmentTicket(orderId, payload) {
     }
     return t;
   });
-  if (!found) throw new Error("Ticket de prenda no encontrado en esta orden.");
-  await putDoc("orders", order.id, { ...order, garment_tickets: nextTickets });
-  return { message: "Ticket escaneado", tickets: nextTickets };
+  if (!found) {
+    // Check if ticket belongs to another order so operator gets exact warning
+    const allOrders = await getAllDocs("orders");
+    const other = allOrders.find(
+      (o) =>
+        o.id !== order.id &&
+        (o.garment_tickets || []).some((gt) => gt.ticket_code === code)
+    );
+    if (other) {
+      return {
+        ok: false,
+        error: "prenda_equivocada",
+        belongs_to: other.folio || `#${other.id}`,
+        message: `Esta prenda pertenece a la orden ${other.folio || other.id}`,
+      };
+    }
+    throw new Error("Ticket de prenda no encontrado en esta orden.");
+  }
+
+  // Automatically place order in "En Ensamblaje" when the first garment is scanned if it was Creada / En proceso
+  const nextStatus = ["Creada", "En proceso", "En Proceso", "En Producción", "Pendiente"].includes(
+    order.status
+  )
+    ? "En Ensamblaje"
+    : order.status;
+
+  const updatedOrder = await putDoc("orders", order.id, {
+    ...order,
+    status: nextStatus,
+    assembly_at: order.assembly_at || (nextStatus === "En Ensamblaje" ? nowIso() : null),
+    garment_tickets: nextTickets,
+  });
+  return { message: "Ticket escaneado", tickets: nextTickets, order: updatedOrder };
 }
 
 export async function assignOrderCarousel(orderId, payload) {
@@ -421,6 +549,12 @@ export async function assignOrderCarousel(orderId, payload) {
       `¡Tu orden ${order.folio} está lista!`,
       `Tus prendas están listas en posición ${payload.carousel_position || "sucursal"}.`
     );
+    const clientDoc = await getById("clients", order.client_id);
+    if (clientDoc?.email) {
+      dispatchTriggerEmailIfEnabled("order_ready", order.business_id, clientDoc, {
+        folio: order.folio,
+      }).catch(() => {});
+    }
   }
   return { message: "Posición asignada", order: saved };
 }

@@ -5,6 +5,7 @@ import {
   createEmployee,
   updateEmployee,
   changeOwnOrEmployeePassword,
+  adminResetUserPassword,
   deleteEmployee,
 } from "./services/authService";
 import {
@@ -13,6 +14,7 @@ import {
   getBusiness,
   getBusinessPublic,
   updateBusiness,
+  updateBusinessAIConfig,
   toggleBusiness,
   deleteBusiness,
   uploadBusinessLogo,
@@ -20,6 +22,7 @@ import {
   saveBusinessHours,
   listHolidays,
   addHoliday,
+  updateHoliday,
   deleteHoliday,
   listBranches,
   getBranch,
@@ -73,6 +76,7 @@ import {
   createClient,
   updateClient,
   deleteClient,
+  resendClientWelcomeEmail,
   listClientDiscounts,
   addClientDiscount,
   deleteClientDiscount,
@@ -91,6 +95,7 @@ import {
   getOrder,
   getOrderByFolio,
   updateOrderStatus,
+  moveOrderToAssemblyByFolio,
   scanGarmentTicket,
   assignOrderCarousel,
   addOrderPayment,
@@ -117,6 +122,8 @@ import {
   deletePromotion,
   listScopedCollection,
   upsertScopedDoc,
+  getTriggerChannelConfig,
+  saveTriggerChannelConfig,
   sendPushCampaign,
   reportProfitability,
   reportSummary,
@@ -130,6 +137,13 @@ import {
   reportDiscounts,
   reportClientBehavior,
 } from "./services/financeService";
+import {
+  getBusinessAIBriefing,
+  sendStuckOrdersReminders,
+  askBusinessAICopilot,
+  draftPromotionWithAI,
+  askClientPortalAI,
+} from "./services/aiService";
 import { removeDoc } from "./helpers";
 
 const API_BASES = [
@@ -145,6 +159,7 @@ const RELATIVE_API_PREFIXES = [
   "/api/v1/",
   "/api/v2/",
   "/auth/",
+  "/admins/",
   "/register_business",
   "/businesses",
   "/branches",
@@ -170,11 +185,16 @@ const RELATIVE_API_PREFIXES = [
   "/trigger-channel-config",
   "/date-campaigns",
   "/reports/",
+  "/ai/",
 ];
 
 function shouldInterceptUrl(rawUrl) {
   const str = String(rawUrl || "");
   if (
+    str.startsWith("/api/send-welcome-email") ||
+    str.includes("/api/send-welcome-email") ||
+    str.startsWith("/api/ai-assistant") ||
+    str.includes("/api/ai-assistant") ||
     str.includes("googleapis.com") ||
     str.includes("firebaseio.com") ||
     str.includes("gstatic.com") ||
@@ -239,8 +259,11 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
   if (path === "/employees/change-password" && (method === "PUT" || method === "POST")) {
     return changeOwnOrEmployeePassword(body || {});
   }
+  if ((m = path.match(/^\/admins\/([^/]+)\/password$/)) && (method === "PUT" || method === "PATCH" || method === "POST")) {
+    return adminResetUserPassword(m[1], body || {});
+  }
   if ((m = path.match(/^\/employees\/([^/]+)\/password$/)) && (method === "PUT" || method === "PATCH")) {
-    return changeOwnOrEmployeePassword(body || {});
+    return adminResetUserPassword(m[1], body || {});
   }
   if ((m = path.match(/^\/employees\/([^/]+)\/resend-credentials$/)) && method === "POST") {
     return { message: "Credenciales verificadas." };
@@ -293,6 +316,9 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
   if ((m = path.match(/^\/businesses\/([^/]+)\/toggle$/)) && (method === "PUT" || method === "PATCH")) {
     return toggleBusiness(m[1]);
   }
+  if ((m = path.match(/^\/businesses\/([^/]+)\/ai-config$/)) && (method === "PUT" || method === "PATCH" || method === "POST")) {
+    return updateBusinessAIConfig(m[1], body || {});
+  }
   if ((m = path.match(/^\/businesses\/([^/]+)\/config$/))) {
     if (method === "GET") return getBusiness(m[1]);
     return updateBusiness(m[1], body || {});
@@ -309,8 +335,9 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
     if (method === "GET") return listHolidays(m[1]);
     if (method === "POST") return addHoliday(m[1], body || {});
   }
-  if ((m = path.match(/^\/businesses\/([^/]+)\/holidays\/([^/]+)$/)) && method === "DELETE") {
-    return deleteHoliday(m[1], m[2]);
+  if ((m = path.match(/^\/businesses\/([^/]+)\/holidays\/([^/]+)$/))) {
+    if (method === "PUT" || method === "PATCH") return updateHoliday(m[1], m[2], body || {});
+    if (method === "DELETE") return deleteHoliday(m[1], m[2]);
   }
   if ((m = path.match(/^\/businesses\/([^/]+)\/clients$/)) && method === "GET") {
     return listClients({ businessId: m[1] });
@@ -410,6 +437,9 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
     if (method === "GET") return listClients({ search: query.search });
     if (method === "POST") return createClient(body || {});
   }
+  if ((m = path.match(/^\/clients\/([^/]+)\/resend-welcome$/)) && method === "POST") {
+    return resendClientWelcomeEmail(m[1]);
+  }
   if ((m = path.match(/^\/clients\/([^/]+)\/discounts$/))) {
     if (method === "GET") return listClientDiscounts(m[1]);
     if (method === "POST") return addClientDiscount(m[1], body || {});
@@ -444,6 +474,9 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
   }
   if (path === "/orders/stats" && method === "GET") {
     return getOrderStats({ branch_id: query.branch_id });
+  }
+  if (path === "/orders/to-assembly" && method === "POST") {
+    return moveOrderToAssemblyByFolio(body || {});
   }
   if ((m = path.match(/^\/orders\/by-folio\/(.+)$/)) && method === "GET") {
     return getOrderByFolio(m[1]);
@@ -512,10 +545,14 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
     if (method === "DELETE") return deletePromotion(m[1]);
   }
 
+  if (path === "/trigger-channel-config") {
+    if (method === "GET") return getTriggerChannelConfig();
+    if (method === "POST" || method === "PUT") return saveTriggerChannelConfig(body || {});
+  }
+
   for (const [routeBase, colName] of [
     ["whatsapp-templates", "whatsapp_templates"],
     ["email-templates", "email_templates"],
-    ["trigger-channel-config", "trigger_channel_config"],
     ["date-campaigns", "date_campaigns"],
   ]) {
     if (path === `/${routeBase}`) {
@@ -546,28 +583,43 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
   if (path === "/reports/discounts") return reportDiscounts(query);
   if (path === "/reports/client-behavior") return reportClientBehavior();
 
+  // --- ZENTRO AI ---
+  if (path === "/ai/business-briefing" && method === "GET") return getBusinessAIBriefing(query);
+  if (path === "/ai/remind-stuck-orders" && method === "POST") return sendStuckOrdersReminders(body || {});
+  if (path === "/ai/business-chat" && method === "POST") return askBusinessAICopilot(body || {});
+  if (path === "/ai/draft-promo" && method === "POST") return draftPromotionWithAI(body || {});
+  if (path === "/client-portal/ai-chat" && method === "POST") return askClientPortalAI(body || {});
+
   throw new Error(`Ruta no implementada en Firebase Bridge: ${method} ${path}`);
 }
 
-let bridgeInstalled = false;
-
 export function installFirebaseApiBridge() {
-  if (bridgeInstalled || typeof window === "undefined") return;
-  bridgeInstalled = true;
+  if (typeof window === "undefined") return;
 
-  const nativeFetch = window.fetch.bind(window);
+  // Always point to the latest dispatcher across Vite HMR reloads
+  window.__ZENTRO_DISPATCH__ = dispatchApiRequest;
+
+  if (window.__ZENTRO_BRIDGE_INSTALLED__) return;
+  window.__ZENTRO_BRIDGE_INSTALLED__ = true;
+  window.__ZENTRO_NATIVE_FETCH__ = window.fetch.bind(window);
 
   window.fetch = async (input, init = {}) => {
-    const rawUrl = typeof input === "string" ? input : input?.url || "";
+    const rawUrl =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+        ? input.href
+        : input?.url || "";
     if (!shouldInterceptUrl(rawUrl)) {
-      return nativeFetch(input, init);
+      return window.__ZENTRO_NATIVE_FETCH__(input, init);
     }
 
     const method = init.method || (typeof input === "object" && input?.method) || "GET";
     const body = init.body ?? null;
 
     try {
-      const result = await dispatchApiRequest(method, rawUrl, body);
+      const dispatcher = window.__ZENTRO_DISPATCH__ || dispatchApiRequest;
+      const result = await dispatcher(method, rawUrl, body);
       const status = method.toUpperCase() === "POST" ? 201 : 200;
       return new Response(JSON.stringify(result ?? {}), {
         status,

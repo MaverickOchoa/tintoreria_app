@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { BRAND } from "../brand";
 import { isFirebaseConfigured } from "../firebase/config";
-import { hasAnyUsers, bootstrapSuperAdmin } from "../firebase/services/authService";
+import { hasAnyUsers, bootstrapSuperAdmin, loginStaff } from "../firebase/services/authService";
 
 import {
   Box,
@@ -13,12 +13,15 @@ import {
   CircularProgress,
   Paper,
   InputAdornment,
+  IconButton,
   Divider,
 } from "@mui/material";
 
 import LoginIcon from "@mui/icons-material/Login";
 import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
 import LocalLaundryServiceIcon from "@mui/icons-material/LocalLaundryService";
+import Visibility from "@mui/icons-material/Visibility";
+import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { CustomThemeContext } from "./Theme";
 import PersonIcon from "@mui/icons-material/Person";
 import LockIcon from "@mui/icons-material/Lock";
@@ -28,10 +31,12 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:5000";
 const Login = () => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [infoMsg, setInfoMsg] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [needsBootstrap, setNeedsBootstrap] = useState(false);
+  const [firestoreHint, setFirestoreHint] = useState(null);
   const navigate = useNavigate();
 
   const { setThemeConfig } = React.useContext(CustomThemeContext);
@@ -44,8 +49,23 @@ const Login = () => {
 
     if (fbReady) {
       hasAnyUsers()
-        .then((exists) => setNeedsBootstrap(!exists))
-        .catch(() => {});
+        .then((exists) => {
+          setNeedsBootstrap(!exists);
+          setFirestoreHint(null);
+        })
+        .catch((err) => {
+          setNeedsBootstrap(true);
+          const code = err?.code || "";
+          if (code === "permission-denied") {
+            setFirestoreHint(
+              "Firestore está bloqueando lecturas por sus reglas iniciales (Production Mode). Ve a Firebase Console → Firestore Database → Rules y publica las reglas para poder guardar datos."
+            );
+          } else {
+            setFirestoreHint(
+              `Aviso al conectar con Firestore (${code || err?.message || "verifica que Firestore Database esté creada"}).`
+            );
+          }
+        });
     }
   }, [fbReady, setThemeConfig]);
 
@@ -87,19 +107,9 @@ const Login = () => {
     setIsSubmitting(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
+      const data = await loginStaff({ username, password });
 
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(data.message || "Credenciales inválidas.");
-      }
-
-      if (!data.access_token) {
+      if (!data?.access_token) {
         throw new Error("Login OK, pero no llegó token de sesión.");
       }
 
@@ -201,6 +211,12 @@ const Login = () => {
           </Alert>
         )}
 
+        {firestoreHint && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {firestoreHint}
+          </Alert>
+        )}
+
         {needsBootstrap && fbReady && (
           <Alert severity="info" sx={{ mb: 3 }}>
             Base de datos nueva detectada. Ingresa abajo tu usuario y contraseña (mín. 6 caracteres) y pulsa{" "}
@@ -244,7 +260,7 @@ const Login = () => {
             <TextField
               fullWidth
               label="Contraseña"
-              type="password"
+              type={showPassword ? "text" : "password"}
               id="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -255,6 +271,18 @@ const Login = () => {
                 startAdornment: (
                   <InputAdornment position="start">
                     <LockIcon color="action" />
+                  </InputAdornment>
+                ),
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      edge="end"
+                      size="small"
+                      tabIndex={-1}
+                    >
+                      {showPassword ? <VisibilityOff /> : <Visibility />}
+                    </IconButton>
                   </InputAdornment>
                 ),
               }}
