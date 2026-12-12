@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { Link, useNavigate, Outlet } from "react-router-dom";
 import {
   Box, Typography, AppBar, Toolbar, Button, CssBaseline,
@@ -9,6 +9,8 @@ import MenuIcon from "@mui/icons-material/Menu";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import LogoutIcon from "@mui/icons-material/Logout";
 import StoreIcon from "@mui/icons-material/Store";
+import { CustomThemeContext } from "./Theme";
+import { resolveBrandColor } from "../brand";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:5000";
 
@@ -27,12 +29,23 @@ function BusinessAdminLayout() {
   const activeBranchId = claims.active_branch_id || claims.branch_id;
 
   const [businessName, setBusinessName] = useState("");
+  const [businessLogo, setBusinessLogo] = useState("");
   const [branchName, setBranchName] = useState("");
+  const { setThemeConfig } = useContext(CustomThemeContext);
 
   useEffect(() => {
     if (claims.business_id && token) {
       fetch(`${API}/businesses/${claims.business_id}`, { headers: { Authorization: `Bearer ${token}` } })
-        .then(r => r.json()).then(d => { if (d.name) setBusinessName(d.name); }).catch(() => {});
+        .then(r => r.json())
+        .then(d => {
+          if (d.name) setBusinessName(d.name);
+          if (d.portal_logo_url) setBusinessLogo(d.portal_logo_url);
+          setThemeConfig({
+            primary: resolveBrandColor(d.portal_primary_color),
+            bg: "#F8FAFC",
+          });
+        })
+        .catch(() => {});
     }
     if (activeBranchId && token) {
       fetch(`${API}/branches/${activeBranchId}`, { headers: { Authorization: `Bearer ${token}` } })
@@ -42,6 +55,7 @@ function BusinessAdminLayout() {
 
   const handleLogout = () => {
     ["access_token", "role", "business_id", "branch_id", "user_claims"].forEach(k => localStorage.removeItem(k));
+    setThemeConfig({ primary: "#0F172A", bg: "#F8FAFC" });
     navigate("/login");
   };
 
@@ -55,14 +69,24 @@ function BusinessAdminLayout() {
 
   const drawer = (
     <Box sx={{ width: 240 }} role="presentation" onClick={() => setDrawerOpen(false)}>
-      <Box sx={{ p: 2, borderBottom: 1, borderColor: "divider" }}>
-        <Typography variant="subtitle1" fontWeight={700} color="primary">{businessName || "Negocio"}</Typography>
-        {branchName && (
-          <Box display="flex" alignItems="center" gap={0.5} mt={0.5}>
-            <StoreIcon sx={{ fontSize: 14, color: "text.secondary" }} />
-            <Typography variant="body2" color="text.secondary">{branchName}</Typography>
-          </Box>
+      <Box sx={{ p: 2, borderBottom: 1, borderColor: "divider", display: "flex", alignItems: "center", gap: 1.5 }}>
+        {businessLogo && (
+          <Box
+            component="img"
+            src={businessLogo}
+            alt={businessName || "Logo"}
+            sx={{ height: 38, width: 38, objectFit: "contain", borderRadius: 1 }}
+          />
         )}
+        <Box>
+          <Typography variant="subtitle1" fontWeight={700} color="primary">{businessName || "Negocio"}</Typography>
+          {branchName && (
+            <Box display="flex" alignItems="center" gap={0.5} mt={0.25}>
+              <StoreIcon sx={{ fontSize: 14, color: "text.secondary" }} />
+              <Typography variant="body2" color="text.secondary">{branchName}</Typography>
+            </Box>
+          )}
+        </Box>
       </Box>
       <List>
         {navLinks.map(n => (
@@ -101,6 +125,14 @@ function BusinessAdminLayout() {
                 <IconButton edge="start" onClick={() => setDrawerOpen(true)} color="default">
                   <MenuIcon />
                 </IconButton>
+                {businessLogo && (
+                  <Box
+                    component="img"
+                    src={businessLogo}
+                    alt={businessName || "Logo"}
+                    sx={{ height: 32, maxWidth: 80, objectFit: "contain", borderRadius: 1 }}
+                  />
+                )}
                 <Typography variant="subtitle1" fontWeight={700} color="primary" noWrap>
                   {businessName || "Negocio"}
                 </Typography>
@@ -118,7 +150,15 @@ function BusinessAdminLayout() {
             /* Desktop: full nav */
             <>
               <Box display="flex" alignItems="center" gap={1.5}>
-                <Box display="flex" alignItems="center" gap={1} mr={1}>
+                <Box display="flex" alignItems="center" gap={1.25} mr={1}>
+                  {businessLogo && (
+                    <Box
+                      component="img"
+                      src={businessLogo}
+                      alt={businessName || "Logo"}
+                      sx={{ height: 36, maxWidth: 110, objectFit: "contain", borderRadius: 1 }}
+                    />
+                  )}
                   <Typography variant="subtitle1" sx={{ color: "primary.main", fontWeight: 700, lineHeight: 1.1 }}>
                     {businessName || "Negocio"}
                   </Typography>

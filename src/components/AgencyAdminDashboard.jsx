@@ -71,8 +71,8 @@ export default function AgencyAdminDashboard() {
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "#f0f2f5" }}>
-      <Box sx={{ bgcolor: "#1a1d2e", color: "#fff", px: 4, py: 2, display: "flex", alignItems: "center", gap: 2 }}>
-        <BusinessIcon sx={{ color: "#0096c7" }} />
+      <Box sx={{ bgcolor: "#0F172A", color: "#fff", px: 4, py: 2, display: "flex", alignItems: "center", gap: 2 }}>
+        <BusinessIcon sx={{ color: "#818CF8" }} />
         <Box>
           <Typography fontWeight={800} fontSize={18}>{agency?.name || "Mi Agencia"}</Typography>
           <Typography fontSize={12} color="#9ea3b0">Panel de Agencia · {claims.username}</Typography>
@@ -89,7 +89,7 @@ export default function AgencyAdminDashboard() {
       <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1100, mx: "auto" }}>
         <Grid container spacing={2} mb={4}>
           <Grid item xs={12} sm={4}>
-            <StatCard icon={<StorefrontIcon />} label="Tintorerías" value={businesses.length} color="#0096c7" />
+            <StatCard icon={<StorefrontIcon />} label="Tintorerías" value={businesses.length} color="#0F172A" />
           </Grid>
           <Grid item xs={12} sm={4}>
             <StatCard icon={<CheckCircleOutlineIcon />} label="Activas" value={activeCount} color="#2e7d32" />
@@ -102,7 +102,7 @@ export default function AgencyAdminDashboard() {
         <Paper elevation={0} sx={{ border: "1px solid #e8eaed", borderRadius: 3, overflow: "hidden" }}>
           <Box sx={{ px: 3, py: 2, display: "flex", alignItems: "center" }}>
             <Typography fontWeight={800} fontSize={16}>Mis Tintorerías</Typography>
-            <Chip label="CRM" size="small" sx={{ ml: 1.5, bgcolor: "#e0f2fe", color: "#0096c7", fontWeight: 700 }} />
+            <Chip label="CRM" size="small" sx={{ ml: 1.5, bgcolor: "#EEF2FF", color: "#4F46E5", fontWeight: 700 }} />
           </Box>
           <Divider />
           <TableContainer>
@@ -128,8 +128,8 @@ export default function AgencyAdminDashboard() {
                     <TableRow key={b.id} hover>
                       <TableCell>
                         <Box display="flex" alignItems="center" gap={1.5}>
-                          <Avatar sx={{ width: 32, height: 32, bgcolor: "#0096c718" }}>
-                            <StorefrontIcon sx={{ color: "#0096c7" }} />
+                          <Avatar src={b.portal_logo_url || undefined} sx={{ width: 32, height: 32, bgcolor: "#EEF2FF" }}>
+                            <StorefrontIcon sx={{ color: "#4F46E5" }} />
                           </Avatar>
                           <Box>
                             <Typography fontSize={13} fontWeight={600}>{b.name}</Typography>

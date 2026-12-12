@@ -1,7 +1,9 @@
 // src/components/BranchSelector.jsx
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useContext } from "react";
 import { useNavigate } from "react-router-dom";
+import { CustomThemeContext } from "./Theme";
+import { resolveBrandColor } from "../brand";
 import {
   Box,
   Typography,
@@ -31,8 +33,10 @@ function BranchSelector() {
   const claims = useMemo(() => getAuthClaims(), []);
 
   const [businessName, setBusinessName] = useState("");
+  const [businessLogo, setBusinessLogo] = useState("");
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
+  const { setThemeConfig } = useContext(CustomThemeContext);
 
   const business_id = claims?.business_id;
 
@@ -59,7 +63,14 @@ function BranchSelector() {
         ]);
         const bizData = await bizRes.json();
         const branchData = await branchRes.json();
-        if (bizRes.ok) setBusinessName(bizData.name);
+        if (bizRes.ok) {
+          setBusinessName(bizData.name);
+          if (bizData.portal_logo_url) setBusinessLogo(bizData.portal_logo_url);
+          setThemeConfig({
+            primary: resolveBrandColor(bizData.portal_primary_color),
+            bg: "#F8FAFC",
+          });
+        }
         if (branchRes.ok) setBranches((Array.isArray(branchData) ? branchData : (branchData.branches || [])));
       } catch (e) {
         console.error(e);
@@ -111,11 +122,21 @@ function BranchSelector() {
       }}
     >
       <Paper elevation={4} sx={{ p: 4, borderRadius: 3, width: 450 }}>
-        <Typography variant="h4" sx={{ mb: 2, fontWeight: 700 }}>
+        {businessLogo && (
+          <Box display="flex" justifyContent="center" mb={2}>
+            <Box
+              component="img"
+              src={businessLogo}
+              alt={businessName || "Logo"}
+              sx={{ height: 56, maxWidth: 180, objectFit: "contain" }}
+            />
+          </Box>
+        )}
+        <Typography variant="h4" sx={{ mb: 1, fontWeight: 700, textAlign: businessLogo ? "center" : "left" }}>
           Selecciona Sucursal
         </Typography>
 
-        <Typography variant="subtitle2" sx={{ mb: 3 }}>
+        <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 3, textAlign: businessLogo ? "center" : "left" }}>
           {loading ? <CircularProgress size={16} /> : businessName}
         </Typography>
 

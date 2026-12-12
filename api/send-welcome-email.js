@@ -21,7 +21,8 @@ export default async function handler(req, res) {
     password,
     business_name = "Zentro Cleaner",
     business_email = "",
-    primary_color = "#0096c7",
+    primary_color = "#0F172A",
+    logo_url = "",
     portal_url = "",
     custom_subject = "",
     custom_body = "",
@@ -31,7 +32,15 @@ export default async function handler(req, res) {
     return res.status(400).json({ sent: false, message: "Correo del destinatario requerido." });
   }
 
-  const cleanColor = /^#[0-9A-Fa-f]{3,8}$/.test(primary_color) ? primary_color : "#0096c7";
+  const rawColor =
+    !primary_color || String(primary_color).toLowerCase() === "#0096c7"
+      ? "#0F172A"
+      : primary_color;
+  const cleanColor = /^#[0-9A-Fa-f]{3,8}$/.test(rawColor) ? rawColor : "#0F172A";
+  const safeLogoHtml =
+    logo_url && /^https?:\/\//i.test(String(logo_url))
+      ? `<div style="margin-bottom:12px"><img src="${logo_url}" alt="${business_name}" style="max-height:54px;max-width:180px;object-fit:contain;display:block" /></div>`
+      : "";
   const subject = custom_subject || `Bienvenido a ${business_name} — Tus credenciales de acceso`;
 
   const innerHtml = custom_body
@@ -49,8 +58,9 @@ export default async function handler(req, res) {
     `;
 
   const htmlContent = `
-    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:32px;background:#f8f9fa;border-radius:12px">
-      <h2 style="color:${cleanColor};margin-bottom:4px">${business_name}</h2>
+    <div style="font-family:Georgia,'Times New Roman',Arial,sans-serif;max-width:520px;margin:auto;padding:32px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0">
+      ${safeLogoHtml}
+      <h2 style="color:${cleanColor};margin:0 0 6px">${business_name}</h2>
       ${innerHtml}
       ${
         portal_url

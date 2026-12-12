@@ -92,8 +92,8 @@ export default defineConfig(({ mode }) => {
           ],
           start_url: '/',
           display: 'standalone',
-          theme_color: '#0096c7',
-          background_color: '#ffffff'
+          theme_color: '#0F172A',
+          background_color: '#F8FAFC'
         }
       })
     ]

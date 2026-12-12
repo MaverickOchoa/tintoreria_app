@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { useNavigate } from "react-router-dom";
-import { BRAND, getVerticalBrand } from "../brand";
+import { BRAND, getVerticalBrand, resolveBrandColor } from "../brand";
+import { CustomThemeContext } from "./Theme";
 import {
   Box, Typography, Button, Paper,
   TextField, Alert, CircularProgress, Chip,
@@ -64,6 +65,8 @@ export default function BusinessAdminDashboard() {
   const activeBranchId = claims.active_branch_id || claims.branch_id || localStorage.getItem("branch_id");
 
   const [branches, setBranches] = useState([]);
+  const [bizBrand, setBizBrand] = useState(null);
+  const { setThemeConfig } = useContext(CustomThemeContext);
   const [folioEdits, setFolioEdits] = useState({});
   const [savingFolio, setSavingFolio] = useState({});
   const [folioMsg, setFolioMsg] = useState({});
@@ -104,6 +107,21 @@ export default function BusinessAdminDashboard() {
 
   useEffect(() => {
     if (!claims.business_id) return;
+    fetch(`${API}/businesses/${claims.business_id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => r.json())
+      .then((biz) => {
+        if (biz && biz.id) {
+          setBizBrand(biz);
+          setThemeConfig({
+            primary: resolveBrandColor(biz.portal_primary_color),
+            bg: "#F8FAFC",
+          });
+        }
+      })
+      .catch(() => {});
+
     fetch(`${API}/businesses/${claims.business_id}/branches`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -245,12 +263,40 @@ export default function BusinessAdminDashboard() {
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "background.default", p: { xs: 2, md: 4 } }}>
       <Box sx={{ maxWidth: 960, mx: "auto" }}>
-        <Typography variant="h5" fontWeight={900} mb={0.5} sx={{ color: verticalBrand.color, letterSpacing: -0.5 }}>
-          {verticalBrand.name}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" mb={3}>
-          Panel de Administración · Gestiona las operaciones y configuración de tu negocio.
-        </Typography>
+        <Box display="flex" alignItems="center" gap={2} mb={3}>
+          {bizBrand?.portal_logo_url && (
+            <Box
+              component="img"
+              src={bizBrand.portal_logo_url}
+              alt={bizBrand.name || "Logo"}
+              sx={{
+                height: 54,
+                maxWidth: 140,
+                objectFit: "contain",
+                borderRadius: 2,
+                bgcolor: "#fff",
+                p: 0.75,
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            />
+          )}
+          <Box>
+            <Typography
+              variant="h5"
+              fontWeight={900}
+              mb={0.25}
+              sx={{ color: resolveBrandColor(bizBrand?.portal_primary_color || verticalBrand.color), letterSpacing: -0.5 }}
+            >
+              {bizBrand?.name || verticalBrand.name}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {bizBrand?.portal_slogan
+                ? `${bizBrand.portal_slogan} · Panel de Administración`
+                : "Panel de Administración · Gestiona las operaciones y configuración de tu negocio."}
+            </Typography>
+          </Box>
+        </Box>
 
         {/* === ZENTRO COPILOT IA === */}
         <BusinessAICopilot branchId={activeBranchId} />

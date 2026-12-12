@@ -28,8 +28,8 @@ export default function ManageClientConfig() {
   const [promoMsg, setPromoMsg] = useState(null);
 
   const [branding, setBranding] = useState({
-    portal_primary_color: "#1976d2",
-    portal_bg_color: "#f5f5f5",
+    portal_primary_color: "#0F172A",
+    portal_bg_color: "#F8FAFC",
     portal_slogan: "",
     portal_logo_url: "",
   });
@@ -47,8 +47,8 @@ export default function ManageClientConfig() {
     fetch(`${API}/businesses/${claims.business_id}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.json())
       .then(d => setBranding({
-        portal_primary_color: d.portal_primary_color || "#1976d2",
-        portal_bg_color: d.portal_bg_color || "#f5f5f5",
+        portal_primary_color: d.portal_primary_color || "#0F172A",
+        portal_bg_color: d.portal_bg_color || "#F8FAFC",
         portal_slogan: d.portal_slogan || "",
         portal_logo_url: d.portal_logo_url || "",
       }))

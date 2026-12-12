@@ -34,7 +34,7 @@ export default function ClientAIAssistant({ brand, clientName, openExternal, onO
     else setInternalOpen(val);
   };
 
-  const primaryColor = brand?.portal_primary_color || "#0096c7";
+  const primaryColor = brand?.portal_primary_color || "#0F172A";
   const businessName = brand?.name || "Tu Tintorería";
 
   const [messages, setMessages] = useState([

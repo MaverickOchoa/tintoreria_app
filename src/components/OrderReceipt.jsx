@@ -157,6 +157,7 @@ function buildCopyHTML(order, b, businessHours, barcodeDataUri, label) { // esli
   <div style="display:block;width:100%;padding:4mm 5mm;box-sizing:border-box;position:relative;overflow:hidden">
 
     <!-- HEADER -->
+    ${b.portal_logo_url ? `<div style="text-align:center;margin-bottom:3px"><img src="${b.portal_logo_url}" alt="Logo" style="max-height:38px;max-width:140px;object-fit:contain" /></div>` : ""}
     <div style="text-align:center;font-size:13px;font-weight:bold;margin-bottom:1px;text-transform:uppercase;letter-spacing:0.5px">${b.business_name || b.name || "TINTORERÍA"}</div>
     ${headerLines.map(l => `<div style="text-align:center;font-size:7.5px">${l}</div>`).join("")}
 
@@ -302,6 +303,7 @@ function buildReceiptHTML(order, businessInfo, businessHours, barcodeDataUri) {
 
   const copy = (label) => `
   <div style="width:100%;height:215.9mm;padding:10px 14px;box-sizing:border-box;position:relative;overflow:hidden;font-family:'Courier New',Courier,monospace;font-size:9.5px;color:#000">
+    ${b.portal_logo_url ? `<div style="text-align:center;margin-bottom:4px"><img src="${b.portal_logo_url}" alt="Logo" style="max-height:42px;max-width:150px;object-fit:contain" /></div>` : ""}
     <div style="text-align:center;font-size:13px;font-weight:bold;margin-bottom:2px">${b.business_name || b.name || ""}</div>
     ${headerLines.map(l=>`<div style="text-align:center;font-size:8px">${l}</div>`).join("")}
     <hr style="border:none;border-top:1px dashed #000;margin:5px 0"/>
@@ -436,6 +438,11 @@ export default function OrderReceipt({ order, businessInfo, businessHours }) {
 
   return (
     <div style={s.wrap}>
+      {b.portal_logo_url && (
+        <div style={{ textAlign: "center", marginBottom: "4px" }}>
+          <img src={b.portal_logo_url} alt="Logo" style={{ maxHeight: "42px", maxWidth: "150px", objectFit: "contain" }} />
+        </div>
+      )}
       <div style={{ ...s.center, ...s.bold, fontSize: "13px", marginBottom: "1px", textTransform: "uppercase" }}>{b.business_name || b.name || ""}</div>
       {(b.rfc || b.curp || b.sime) && <div style={{ ...s.center, ...s.small }}>{[b.rfc && `R.F.C.: ${b.rfc}`, b.curp && `CURP: ${b.curp}`, b.sime && `SIEM: ${b.sime}`].filter(Boolean).join("   ")}</div>}
       {(b.alcaldia || b.city) && <div style={{ ...s.center, ...s.small }}>{[b.alcaldia && `Deleg.: ${b.alcaldia}`, b.city && `Col.: ${b.city}`].filter(Boolean).join("   ")}</div>}

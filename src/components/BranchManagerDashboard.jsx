@@ -56,7 +56,7 @@ function BranchManagerDashboard() {
       >
         <Typography
           variant="h5"
-          sx={{ mb: 0.5, color: "#0096c7", fontWeight: 900, letterSpacing: -0.5 }}
+          sx={{ mb: 0.5, color: "primary.main", fontWeight: 900, letterSpacing: -0.5 }}
         >
           {BRAND.verticals.laundry.name}
         </Typography>

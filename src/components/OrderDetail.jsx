@@ -141,6 +141,16 @@ export default function OrderDetail() {
       {/* ── ENCABEZADO DEL NEGOCIO ── */}
       {businessInfo && (
         <Paper elevation={1} sx={{ p: 2, mb: 2, textAlign: "center", fontFamily: "monospace" }}>
+          {businessInfo.portal_logo_url && (
+            <Box display="flex" justifyContent="center" mb={1}>
+              <Box
+                component="img"
+                src={businessInfo.portal_logo_url}
+                alt={businessInfo.business_name || businessInfo.name || "Logo"}
+                sx={{ maxHeight: 52, maxWidth: 180, objectFit: "contain" }}
+              />
+            </Box>
+          )}
           <Typography variant="h6" fontWeight={700}>{businessInfo.business_name || businessInfo.name}</Typography>
           {(businessInfo.rfc || businessInfo.curp || businessInfo.sime) && (
             <Typography variant="body2">

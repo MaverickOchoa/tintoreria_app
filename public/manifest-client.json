@@ -10,6 +10,6 @@
   ],
   "start_url": "/#/client-portal",
   "display": "standalone",
-  "theme_color": "#0096c7",
+  "theme_color": "#0F172A",
   "background_color": "#f5f5f5"
 }

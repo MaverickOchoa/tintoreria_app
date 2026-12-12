@@ -306,8 +306,8 @@ export async function dispatchApiRequest(methodRaw, rawUrl, bodyPayload = null) 
       short_name: pub.name,
       start_url: `/#/client-portal?c=${pub.id}`,
       display: "standalone",
-      theme_color: pub.portal_primary_color || "#0096c7",
-      background_color: pub.portal_bg_color || "#ffffff",
+      theme_color: pub.portal_primary_color || "#0F172A",
+      background_color: pub.portal_bg_color || "#F8FAFC",
     };
   }
   if ((m = path.match(/^\/businesses\/([^/]+)\/logo$/)) && method === "POST") {

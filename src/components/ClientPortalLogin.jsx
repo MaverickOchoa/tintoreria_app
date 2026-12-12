@@ -34,8 +34,8 @@ export default function ClientPortalLogin() {
           if (d) {
             setBusiness(d);
             setThemeConfig({
-              primary: d.portal_primary_color || "#0096c7",
-              bg: d.portal_bg_color || "#f5f5f5",
+              primary: d.portal_primary_color || "#0F172A",
+              bg: d.portal_bg_color || "#F8FAFC",
             });
             if (link) {
               const dynamicManifest = {
@@ -43,8 +43,8 @@ export default function ClientPortalLogin() {
                 short_name: d.name || "Tintorería",
                 start_url: `${window.location.origin}/#/client-portal?c=${c}`,
                 display: "standalone",
-                theme_color: d.portal_primary_color || "#0096c7",
-                background_color: d.portal_bg_color || "#f5f5f5",
+                theme_color: d.portal_primary_color || "#0F172A",
+                background_color: d.portal_bg_color || "#F8FAFC",
                 icons: [
                   {
                     src: d.portal_logo_url || `${window.location.origin}/vite.svg`,

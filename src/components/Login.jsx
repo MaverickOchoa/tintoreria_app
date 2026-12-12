@@ -43,7 +43,7 @@ const Login = () => {
   const fbReady = isFirebaseConfigured();
 
   useEffect(() => {
-    setThemeConfig({ primary: "#0096c7", bg: "#ECECEC" });
+    setThemeConfig({ primary: "#0F172A", bg: "#F8FAFC" });
     const link = document.getElementById("manifest-link");
     if (link) link.href = "/manifest.json";
 

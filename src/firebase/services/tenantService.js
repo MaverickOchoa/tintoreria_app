@@ -174,8 +174,8 @@ export async function registerBusiness(payload) {
     city: "",
     regimen_fiscal: "",
     carousel_format_hint: "C1-P01",
-    portal_primary_color: "#0096c7",
-    portal_bg_color: "#f5f5f5",
+    portal_primary_color: "#0F172A",
+    portal_bg_color: "#F8FAFC",
     portal_slogan: "Cuidado experto para tus prendas",
     portal_logo_url: "",
     payment_cash: true,
@@ -258,9 +258,20 @@ function currentMonthKey() {
   return new Date().toISOString().slice(0, 7);
 }
 
+function normalizeBrandColors(b) {
+  const rawPrimary = b?.portal_primary_color;
+  const primary =
+    !rawPrimary || String(rawPrimary).toLowerCase() === "#0096c7"
+      ? "#0F172A"
+      : rawPrimary;
+  const bg = b?.portal_bg_color || "#F8FAFC";
+  return { portal_primary_color: primary, portal_bg_color: bg };
+}
+
 function normalizeBusinessAIFields(b) {
   const ym = currentMonthKey();
   return {
+    ...normalizeBrandColors(b),
     ai_enabled: Boolean(b?.ai_enabled),
     ai_monthly_limit: Number(b?.ai_monthly_limit ?? 500),
     ai_usage_month: ym,
@@ -304,11 +315,12 @@ export async function getBusiness(businessId) {
 export async function getBusinessPublic(businessId) {
   const biz = await getById("businesses", normId(businessId));
   if (!biz) throw new Error("Negocio no encontrado");
+  const colors = normalizeBrandColors(biz);
   return {
     id: biz.id,
     name: biz.name,
-    portal_primary_color: biz.portal_primary_color || "#0096c7",
-    portal_bg_color: biz.portal_bg_color || "#f5f5f5",
+    portal_primary_color: colors.portal_primary_color,
+    portal_bg_color: colors.portal_bg_color,
     portal_slogan: biz.portal_slogan || "",
     portal_logo_url: biz.portal_logo_url || "",
     ai_enabled: Boolean(biz.ai_enabled),
